@@ -1,0 +1,49 @@
+cff-version: 1.2.0
+title: "XAFS-Go: Physics-gated automated XAFS/EXAFS processing, structure identification, and quantitative CN fitting pipeline"
+message: "If you use this software, please cite it using the metadata below. After the first Zenodo release is minted, add the Version DOI to identifiers."
+type: software
+version: "2.1.0"
+date-released: "2026-12-23"
+license: MIT
+repository-code: "https://github.com/Lizhaoyang2001006/XAFS-Go"
+url: "https://github.com/Lizhaoyang2001006/XAFS-Go"
+# Before publishing on Zenodo, optionally add your ORCID (orcid: "https://orcid.org/...").
+authors:
+  - family-names: Li
+    given-names: Zhaoyang
+    alias: Lizhaoyang2001006
+    affiliation: "National Engineering Research Center For Fine Petrochemical Intermediates, State Key Laboratory of Low Carbon Catalysis and Carbon Dioxide Utilization, Lanzhou Institute of Chemical Physics, Chinese Academy of Sciences, Lanzhou, China; University of Chinese Academy of Sciences, Beijing, China"
+keywords:
+  - XAFS
+  - EXAFS
+  - XANES
+  - catalysis
+  - coordination number
+  - FEFF
+  - xraylarch
+  - reproducible science
+references:
+  - type: article
+    title: "Larch: An Analysis Package for XAFS and Related Spectroscopies"
+    authors:
+      - family-names: Newville
+        given-names: Matthew
+    journal: "Journal of Physics: Conference Series"
+    volume: 430
+    start: 012007
+    year: 2013
+    doi: "10.1088/1742-6596/430/1/012007"
+  - type: article
+    title: "ATHENA, ARTEMIS, HEPHAESTUS: data analysis for X-ray absorption spectroscopy using IFEFFIT"
+    authors:
+      - family-names: Ravel
+        given-names: Bruce
+      - family-names: Newville
+        given-names: Matthew
+    journal: "Journal of Synchrotron Radiation"
+    volume: 12
+    issue: 4
+    start: 537
+    end: 541
+    year: 2005
+    doi: "10.1107/S0909049505012719"

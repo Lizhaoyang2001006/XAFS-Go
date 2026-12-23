@@ -1,0 +1,78 @@
+{
+ "id": "fen4_planar",
+ "absorber": "Fe",
+ "kind": "cluster",
+ "nuclearity": "m1",
+ "source": {
+  "type": "constructed",
+  "ref": "Typical FePc/DFT Fe-N distance about 1.93 A; replace with a DFT-refined geometry when available."
+ },
+ "sites": [
+  [
+   1.93,
+   0.0,
+   0.0,
+   "N"
+  ],
+  [
+   -1.93,
+   0.0,
+   0.0,
+   "N"
+  ],
+  [
+   0.0,
+   1.93,
+   0.0,
+   "N"
+  ],
+  [
+   0.0,
+   -1.93,
+   0.0,
+   "N"
+  ],
+  [
+   2.09,
+   2.09,
+   0.0,
+   "C"
+  ],
+  [
+   2.09,
+   -2.09,
+   0.0,
+   "C"
+  ],
+  [
+   -2.09,
+   2.09,
+   0.0,
+   "C"
+  ],
+  [
+   -2.09,
+   -2.09,
+   0.0,
+   "C"
+  ]
+ ],
+ "shell_expect": [
+  {
+   "el": "N",
+   "r": 1.93,
+   "n": 4
+  },
+  {
+   "el": "C",
+   "r": 2.9557,
+   "n": 4
+  }
+ ],
+ "notes": "Planar FeN4 plus four second-shell C atoms. Collinear N-Fe-N multiple-scattering paths are significant; fitting must allow legs != 2 (see structure_id header notes).",
+ "version": 1,
+ "occupancy_source": "generated",
+ "model_level": "cluster",
+ "provenance_status": "constructed",
+ "edits": []
+}

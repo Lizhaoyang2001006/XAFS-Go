@@ -1,0 +1,12 @@
+numpy>=2.0
+scipy>=1.10
+matplotlib>=3.7
+xraylarch>=2024.1
+gemmi>=0.6
+# Dependencies imported directly by code but missing from older requirements.
+# athena.py      -> xraydb (also transitive via xraylarch; pin explicitly)
+# cif_crawler.py -> requests
+# xafs_config.py -> PyYAML
+xraydb>=4.0
+requests>=2.28
+PyYAML>=6.0

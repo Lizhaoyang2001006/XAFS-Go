@@ -1,0 +1,88 @@
+{
+ "id": "fe2_mu_oxo",
+ "absorber": "Fe",
+ "kind": "cluster",
+ "nuclearity": "m2",
+ "source": {
+  "type": "constructed",
+  "ref": "Fe-O 1.77 A and angle 139 degrees taken as typical literature values for a dinuclear mu-oxo motif."
+ },
+ "sites": [
+  [
+   3.32,
+   0.0,
+   0.0,
+   "Fe"
+  ],
+  [
+   1.66,
+   0.62,
+   0.0,
+   "O"
+  ],
+  [
+   -1.0,
+   1.732,
+   0.0,
+   "O"
+  ],
+  [
+   -1.0,
+   -1.732,
+   0.0,
+   "O"
+  ],
+  [
+   -1.0,
+   0.0,
+   1.732,
+   "O"
+  ],
+  [
+   4.32,
+   1.732,
+   0.0,
+   "O"
+  ],
+  [
+   4.32,
+   -1.732,
+   0.0,
+   "O"
+  ],
+  [
+   4.32,
+   0.0,
+   1.732,
+   "O"
+  ]
+ ],
+ "shell_expect": [
+  {
+   "el": "O",
+   "r": 1.772,
+   "n": 1
+  },
+  {
+   "el": "O",
+   "r": 2.0,
+   "n": 3
+  },
+  {
+   "el": "Fe",
+   "r": 3.32,
+   "n": 1
+  },
+  {
+   "el": "O",
+   "r": 4.6543,
+   "n": 3
+  }
+ ],
+ "notes": "Key assignment: Fe-Fe about 3.32 A with Fe-Fe CN=1; edge-sharing peaks of Fe2O3 particles occur nearby, so quantitative CN is needed to distinguish them.",
+ "version": 1,
+ "occupancy_source": "generated",
+ "model_level": "cluster",
+ "provenance_status": "constructed",
+ "edits": []
+}

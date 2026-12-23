@@ -1,0 +1,82 @@
+{
+ "id": "fe2n6_dual",
+ "absorber": "Fe",
+ "kind": "cluster",
+ "nuclearity": "m2",
+ "source": {
+  "type": "constructed",
+  "ref": "Direct Fe-Fe bond of about 2.45 A; N arrangement is approximate and requires DFT refinement."
+ },
+ "sites": [
+  [
+   2.45,
+   0.0,
+   0.0,
+   "Fe"
+  ],
+  [
+   0.0,
+   1.9,
+   0.0,
+   "N"
+  ],
+  [
+   -1.645448,
+   -0.95,
+   0.0,
+   "N"
+  ],
+  [
+   1.645448,
+   -0.95,
+   0.0,
+   "N"
+  ],
+  [
+   4.095448,
+   0.95,
+   0.0,
+   "N"
+  ],
+  [
+   2.45,
+   1.9,
+   0.0,
+   "N"
+  ],
+  [
+   4.095448,
+   -0.95,
+   0.0,
+   "N"
+  ]
+ ],
+ "shell_expect": [
+  {
+   "el": "N",
+   "r": 1.9,
+   "n": 3
+  },
+  {
+   "el": "Fe",
+   "r": 2.45,
+   "n": 1
+  },
+  {
+   "el": "N",
+   "r": 3.1004,
+   "n": 1
+  },
+  {
+   "el": "N",
+   "r": 4.2042,
+   "n": 2
+  }
+ ],
+ "notes": "Fe-N-C dual-atom candidate. Fe-Fe about 2.45 A lies in the same range as alpha-Fe (2.48 A) and Fe5C2 (about 2.6 A), so misassignment risk is high; require second-shell and XANES cross-checks.",
+ "version": 1,
+ "occupancy_source": "generated",
+ "model_level": "cluster",
+ "provenance_status": "constructed",
+ "edits": []
+}

@@ -1,0 +1,78 @@
+{
+ "id": "ptcl4_square",
+ "absorber": "Pt",
+ "kind": "cluster",
+ "nuclearity": "m1",
+ "source": {
+  "type": "constructed",
+  "ref": "Square-planar [PtCl4]2-, Pt-Cl about 2.31 A; second-shell Cl about 3.45 A corresponds to interchain neighbours in alpha-PtCl2; matched to the Pt-L3-PlatinumChloride.xdi standard."
+ },
+ "sites": [
+  [
+   2.31,
+   0.0,
+   0.0,
+   "Cl"
+  ],
+  [
+   -2.31,
+   0.0,
+   0.0,
+   "Cl"
+  ],
+  [
+   0.0,
+   2.31,
+   0.0,
+   "Cl"
+  ],
+  [
+   0.0,
+   -2.31,
+   0.0,
+   "Cl"
+  ],
+  [
+   1.991858,
+   1.991858,
+   1.991858,
+   "Cl"
+  ],
+  [
+   1.991858,
+   -1.991858,
+   -1.991858,
+   "Cl"
+  ],
+  [
+   -1.991858,
+   1.991858,
+   -1.991858,
+   "Cl"
+  ],
+  [
+   -1.991858,
+   -1.991858,
+   1.991858,
+   "Cl"
+  ]
+ ],
+ "shell_expect": [
+  {
+   "el": "Cl",
+   "r": 2.31,
+   "n": 4
+  },
+  {
+   "el": "Cl",
+   "r": 3.45,
+   "n": 4
+  }
+ ],
+ "notes": "Square-planar Pt(II) chloride complex. First shell Pt-Cl 4 x 2.31 A; a second shell of 4 Cl at 3.45 A explains the observed 3.13 A apparent peak. Used to distinguish Pt foil (Pt-Pt 2.774 A) from the PtCl2 standard.",
+ "version": 1,
+ "occupancy_source": "generated",
+ "model_level": "cluster",
+ "provenance_status": "constructed",
+ "edits": []
+}

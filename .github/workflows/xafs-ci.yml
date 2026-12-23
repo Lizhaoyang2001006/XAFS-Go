@@ -1,0 +1,42 @@
+name: xafs-ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  contract-regression:
+    # Pin the runner image because setup-python does not provide the validated
+    # Python 3.13.5 build for Ubuntu 26.04 yet. Keep this aligned with the
+    # locally validated Python/lock environment.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-lock.txt
+
+      - name: Run contract regression
+        run: python run_ci.py
+
+      - name: Upload CI report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-report
+          path: |
+            ci_report.json
+            ci_report.md
+          if-no-files-found: warn

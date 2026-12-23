@@ -1,0 +1,78 @@
+{
+ "id": "cun4_planar",
+ "absorber": "Cu",
+ "kind": "cluster",
+ "nuclearity": "m1",
+ "source": {
+  "type": "constructed",
+  "ref": "Planar Cu-N4 with M-N = 1.95 A and a carbon shell at 2.88 A; constructed geometry, refinable by DFT."
+ },
+ "sites": [
+  [
+   1.95,
+   0.0,
+   0.0,
+   "N"
+  ],
+  [
+   -1.95,
+   0.0,
+   0.0,
+   "N"
+  ],
+  [
+   0.0,
+   1.95,
+   0.0,
+   "N"
+  ],
+  [
+   0.0,
+   -1.95,
+   0.0,
+   "N"
+  ],
+  [
+   2.036468,
+   2.036468,
+   0.0,
+   "C"
+  ],
+  [
+   2.036468,
+   -2.036468,
+   0.0,
+   "C"
+  ],
+  [
+   -2.036468,
+   2.036468,
+   0.0,
+   "C"
+  ],
+  [
+   -2.036468,
+   -2.036468,
+   0.0,
+   "C"
+  ]
+ ],
+ "shell_expect": [
+  {
+   "el": "N",
+   "r": 1.95,
+   "n": 4
+  },
+  {
+   "el": "C",
+   "r": 2.88,
+   "n": 4
+  }
+ ],
+ "notes": "M-N-C single-atom catalyst candidate: planar CuN4 plus four second-shell C atoms. First-shell Cu-N = 1.95 A is separated from metallic Cu-Cu (>=2.49 A).",
+ "version": 1,
+ "occupancy_source": "generated",
+ "model_level": "cluster",
+ "provenance_status": "constructed",
+ "edits": []
+}

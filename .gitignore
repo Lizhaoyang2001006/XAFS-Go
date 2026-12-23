@@ -1,0 +1,79 @@
+# ==========================================
+# 1. Python bytecode and virtual environments
+# ==========================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ==========================================
+# 2. Test, CI-report, and static-check caches
+# ==========================================
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+ci_report.json
+ci_report.md
+
+# ==========================================
+# 3. Editor, agent, and backup directories
+# ==========================================
+.trae/
+.workbuddy/
+.cursor/
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.backup/
+sandbox/
+
+# ==========================================
+# 4. Pipeline outputs, drafts, large local data, and caches
+# ==========================================
+xafs_out/
+xafs_out_batch/
+_real_cn_validation/
+_artemis_selftest/
+*_cache/
+_feff_cache/
+_dynamic_cache/
+_structure_lib/_phase_cache/
+_structure_lib/_dynamic_cache/
+_structure_lib/cif_crawl_report.json
+# IIT-Lytle has no explicit redistribution licence found: keep raw T5 spectra local.
+data/standards_raw/
+_standards_lib/
+data/raw/
+data/private/
+data/tutorial_data/Examples.zip
+*.log
+*.h5
+*.hdf5
+*.npz
+logs/
+patches/
+stage2_all_units.diff
+first.json
+
+# ==========================================
+# 5. Publication/archive local-only standards and raw experimental files
+# ==========================================
+# Local use only: do not commit or redistribute without explicit authorization.
+data/downloaded_standards/
+data/user_standards/
+data/experimental_raw/
+release/
+publication_release/
+# data/bmm_standards/ is a licensed NIST BMM public fixture (DOI 10.18434/mds2-4032)
+# for CI/self-tests with attribution; it is not calibrated for real samples.

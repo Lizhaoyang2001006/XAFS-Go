@@ -1,0 +1,27 @@
+{
+ "id": "co3o4_mixed",
+ "absorber": "Co",
+ "kind": "mixture",
+ "nuclearity": "mixed-site",
+ "source": {
+  "type": "manual",
+  "ref": "Co3O4 spinel 8a:16d = 1:2 site weighting (8a = COD 9005888; 16d = co3o4_oct)."
+ },
+ "components": [
+  {
+   "id": "co3o4_spinel_cod_9005888",
+   "weight": 0.3333333333333333
+  },
+  {
+   "id": "co3o4_oct",
+   "weight": 0.6666666666666666
+  }
+ ],
+ "notes": "Combined Co3O4 sites: chi = (1/3) chi_tet (COD 9005888) + (2/3) chi_oct. Blind test on the real Co-K-Co3O4 standard ranks this motif top-1 (score about 0.025).",
+ "version": 1,
+ "source_ref": "COD:9005888",
+ "occupancy_source": "generated",
+ "model_level": "cluster",
+ "provenance_status": "constructed",
+ "edits": []
+}

@@ -1,0 +1,32 @@
+{
+  "title": "XAFS-Go: Physics-gated automated XAFS/EXAFS processing, structure identification, and quantitative CN fitting pipeline",
+  "upload_type": "software",
+  "version": "2.1.0",
+  "license": "MIT",
+  "publication_date": "2026-12-23",
+  "description": "XAFS-Go (xafs-auto-pipeline) is a physics-gated automated XAFS/EXAFS processing, structure identification, and quantitative coordination-number (CN) fitting pipeline built on xraylarch and FEFF. It enforces Stern independent-point budgets (N_idp = 2*dk*dr/pi without +2), global single Delta E0 binding, fluorescence self-absorption gating, unified multi-axis result qualification, and traceable provenance reporting.",
+  "creators": [
+    {
+      "name": "Li, Zhaoyang",
+      "affiliation": "National Engineering Research Center For Fine Petrochemical Intermediates, State Key Laboratory of Low Carbon Catalysis and Carbon Dioxide Utilization, Lanzhou Institute of Chemical Physics, Chinese Academy of Sciences, Lanzhou, China; University of Chinese Academy of Sciences, Beijing, China"
+    }
+  ],
+  "keywords": [
+    "XAFS",
+    "EXAFS",
+    "XANES",
+    "catalysis",
+    "coordination number",
+    "FEFF",
+    "xraylarch",
+    "reproducible science"
+  ],
+  "related_identifiers": [
+    {
+      "scheme": "url",
+      "identifier": "https://github.com/Lizhaoyang2001006/XAFS-Go",
+      "relation": "isSupplementTo",
+      "resource_type": "software"
+    }
+  ]
+}

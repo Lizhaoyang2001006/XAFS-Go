@@ -1,0 +1,8 @@
+# Normalize text files to LF in the repository.
+* text=auto
+
+# Preserve experimental data byte-for-byte; do not convert line endings.
+data/** -text
+
+# Phase-pack CIFs are verified byte-for-byte by SHA-256 and must not be altered.
+_structure_lib/_phase_pack/** -text
