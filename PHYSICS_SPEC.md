@@ -58,7 +58,7 @@ Implementation: `src/xafs/adapters/athena_bkg_ft.py::ft_to_r_space`.
 N_idp = 2 (k_max - k_min) (R_max - R_min) / pi
 ```
 
-Use the IFEFFIT/larch/Artemis convention with no additional +2. The hard rule is `N_var < N_idp`; if violated, reject or truncate higher shells. The redundancy warning is `N_var <= (2/3) N_idp`. Grid-oversampling corrections are exported through `nidp_scale_factor = sqrt(max(N_grid - N_var, 1) / max(N_idp - N_var, 1))`, `N_err_nidp`, and `R_err_nidp` without changing frozen CSV baselines.
+Use the IFEFFIT/larch/Artemis convention with no additional +2. The hard rule is `N_var < N_idp`; if violated, reject or truncate higher shells. The redundancy warning is `N_var <= (2/3) N_idp`. Grid-oversampling corrections multiply formal uncertainties by `nidp_scale_factor = sqrt(max(N_grid - N_var, 1) / max(N_idp - N_var, 1))`; all displayed tables, reports, gates, and primary JSON uncertainty fields use IFEFFIT `N_idp`-scaled uncertainties (`nidp_scaled_error`), while raw grid uncertainties (`*_grid`) and `nidp_scale_factor` are preserved in JSON for auditability.
 
 Implementation: `src/xafs/adapters/artemis_stats.py::independent_points`, `src/xafs/domain/xafs_core.py::FitResult.overfit`, and `src/xafs/core/fit_shell_plan.py::select_shell_paths`.
 

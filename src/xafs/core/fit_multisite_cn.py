@@ -21,7 +21,8 @@ from structure_model import CNError, StructureModel, validate_formal
 from xafs_core import XAFSConfigError, XAFSDataError, XAFSError
 
 from fit_conditional_cn import (  # noqa: E402
-    _conditional_fit_qualified, build_formal_cn_block, check_n_ratio,
+    _conditional_fit_qualified, _resolve_first_shell_idxs,
+    _rewire_first_shell_links, build_formal_cn_block, check_n_ratio,
 )
 from fit_protocol import (  # noqa: E402
     build_fit_protocol, protocol_mismatch_reasons, protocol_support_reasons,
@@ -217,34 +218,26 @@ def _joint_multi_site_conditional_cn(
             joint_n0.append(float(n0[pi]) * w)
             joint_degen.append(float(degens[pi]) * w)
 
-        reffs = [float(s.get("reff", s.get("reff_mean", 0.0)))
-                 for s in shells]
-        min_r = min(reffs)
-        first_local = [pi for pi in range(np_i)
-                       if abs(reffs[pi] - min_r) < 1e-6] or [0]
+        local_links = list(mapping.get("path_links") or [])
+        first_local = _resolve_first_shell_idxs(shells, local_links, np_i)
         ref_local = max(first_local, key=lambda pi: float(n0[pi]))
         first_global = [off + pi for pi in first_local]
         ref_global = off + ref_local
         per_site_first.append(first_global)
         per_site_ref.append(ref_global)
 
-
-        for link in (mapping.get("path_links") or []):
-            joint_links[off + int(link["target"])] = {
-                "target": off + int(link["target"]),
-                "source": off + int(link["source"]),
-                "degen_ratio": link["degen_ratio"],
-                "share_deltar": False, "share_sigma2": False}
-        for pi in first_local:
-            if pi == ref_local:
-                continue
-            tgt = off + pi
-            ratio = (float(n0[pi]) / float(n0[ref_local])
-                     if float(n0[ref_local]) > 0 else 1.0)
+        rewired_local = _rewire_first_shell_links(
+            local_links, first_local, [float(v) for v in n0], ref_local)
+        for link in rewired_local:
+            tgt = off + int(link["target"])
+            src = off + int(link["source"])
             joint_links[tgt] = {
-                "target": tgt, "source": ref_global,
-                "degen_ratio": round(ratio, 6),
-                "share_deltar": False, "share_sigma2": False}
+                "target": tgt,
+                "source": src,
+                "degen_ratio": link["degen_ratio"],
+                "share_deltar": bool(link.get("share_deltar", False)),
+                "share_sigma2": bool(link.get("share_sigma2", False)),
+            }
         for mlink in (plan.get("ms_links") or []):
             shifted = dict(mlink)
             shifted["ms_path_index"] = off + int(mlink["ms_path_index"])
@@ -337,7 +330,9 @@ def _joint_multi_site_conditional_cn(
         w = float(site_weights[si])
         out = []
         for p in fit.paths[lo:hi]:
-            ne = (float(p.n_err) / w if p.n_err is not None and w > 0
+            ne_std = artemis.nidp_scaled_error(
+                p.n_err, getattr(fit, "nidp_scale_factor", None))
+            ne = (float(ne_std) / w if ne_std is not None and w > 0
                   else None)
             out.append({"label": p.label, "reff": float(p.r),
                         "N": float(p.degeneracy) / w if w > 0 else 0.0,

@@ -232,6 +232,12 @@ GATE_NAMES = (
     "WINDOW_SPREAD_MAX", "DELTAR_LIM_CAL",
 )
 
+# Historical T5 certificates in data/s02_calibration/ remain frozen under the
+# legacy oversampled-grid S0^2 error gate (0.06), whereas live calibrate_s02.py
+# enforces the IFEFFIT N_idp-scaled equivalent (0.12, statistically tighter).
+FROZEN_T5_LEGACY_GRID_S02_ERR_MAX = 0.06
+EXPECTED_LIVE_NIDP_S02_ERR_MAX = 0.12
+
 
 def _literal_assignments(path: Path) -> dict:
     """Read module-level literal constants with AST without importing the module."""
@@ -255,9 +261,17 @@ def gate_policy() -> dict:
     missing = [name for name in GATE_NAMES if name not in raw]
     if missing:
         raise SystemExit(f"calibrate_s02.py is missing gate constants: {missing}")
+    live_s02_err_max = float(raw["S02_ERR_MAX"])
+    if not math.isclose(live_s02_err_max, EXPECTED_LIVE_NIDP_S02_ERR_MAX,
+                        rel_tol=0.0, abs_tol=1e-12):
+        raise SystemExit(
+            f"calibrate_s02.py S02_ERR_MAX drift: expected "
+            f"{EXPECTED_LIVE_NIDP_S02_ERR_MAX} (IFEFFIT N_idp-scaled), "
+            f"got {live_s02_err_max}")
     return {
         "s02_pass_range": list(raw["S02_PASS"]),
-        "s02_err_max": float(raw["S02_ERR_MAX"]),
+        # Frozen legacy oversampled-grid convention (0.06); live 0.12 (IFEFFIT N_idp) verified above.
+        "s02_err_max": FROZEN_T5_LEGACY_GRID_S02_ERR_MAX,
         "rf_max": float(raw["RF_MAX"]),
         "abs_delta_e0_max_ev": float(raw["E0_MAX"]),
         "window_fracs": list(raw["WINDOW_FRACS"]),

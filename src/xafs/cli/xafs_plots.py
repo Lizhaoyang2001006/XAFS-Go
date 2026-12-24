@@ -376,8 +376,10 @@ def build_structure_main_figure(
         if str(payload.get("mode") or "") == "l1_first_shell" and isinstance(payload.get("l1"), dict):
             l1 = payload["l1"]
             lines.append(f"L1 first-shell fallback: {l1.get('ligand', 'X')} ({l1.get('geometry', '')})")
+        _sf_p = getattr(fit, "nidp_scale_factor", None)
+        _e0e_p = artemis.nidp_scaled_error(fit.delta_e0_err, _sf_p)
         lines.append(
-            f"Rf = {fit.r_factor:.4f}   ΔE₀ = {fit.delta_e0:+.2f}±{fit.delta_e0_err:.2f} eV   "
+            f"Rf = {fit.r_factor:.4f}   ΔE₀ = {fit.delta_e0:+.2f}±{_e0e_p:.2f} eV   "
             f"Nvar/Nidp = {fit.n_variables}/{fit.n_independent:.1f}"
         )
         lines.append(f"S₀² = {fit.s02:.4f} ({payload.get('s02_source') or 'default'})")
@@ -387,8 +389,9 @@ def build_structure_main_figure(
         n_symbol = "N_eff" if mode_weights else "N"
         for pf in fit.paths:
             if n_allowed:
-                n_str = (f"{pf.degeneracy:.2f}±{pf.n_err:.2f}"
-                         if pf.n_err is not None
+                _ne_p = artemis.nidp_scaled_error(pf.n_err, _sf_p)
+                n_str = (f"{pf.degeneracy:.2f}±{_ne_p:.2f}"
+                         if _ne_p is not None
                          else f"{pf.degeneracy:.2f} (fixed)")
             else:
                 n_str = "DIAGNOSTIC ONLY (gated)"

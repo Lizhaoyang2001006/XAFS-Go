@@ -851,7 +851,12 @@ class PreprocessTests(Fixtures):
         for fit in auto["datasets"] + shared["datasets"]:
             self.assertTrue(np.isfinite(fit.aic))
             self.assertTrue(np.isfinite(fit.bic))
-            self.assertGreater(fit.bic, fit.aic)
+            self.assertAlmostEqual(
+                fit.bic - fit.aic,
+                fit.n_variables * (np.log(max(fit.n_independent, 1.0)) - 2.0),
+                places=8)
+        self.assertGreater(auto["global_bic"], auto["global_aic"])
+        self.assertGreater(shared["global_bic"], shared["global_aic"])
 
         aic_gain = shared["aic"] - auto["aic"]
         bic_gain = shared["bic"] - auto["bic"]

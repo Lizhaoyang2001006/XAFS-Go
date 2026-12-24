@@ -919,7 +919,10 @@ def fit_r_space(chi_k, ft, datfiles, rmin: float, rmax: float,
     solution = least_squares(residual, x0, bounds=(lower, upper))
     opt = optimizer_snapshot(solution)
 
-    dof = max(len(solution.fun) - n_var, 1)
+    n_bvs = 1 if bvs_cfg is not None else 0
+    n_data_fun = max(len(solution.fun) - n_bvs, 0)
+    n_eff_grid = (n_data_fun // max(len(kw_tuple), 1)) + n_bvs
+    dof = max(n_eff_grid - n_var, 1)
 
     jac = np.asarray(getattr(solution, "jac", np.empty((0, n_var))),
                      dtype=float)
@@ -1168,16 +1171,13 @@ def fit_r_space(chi_k, ft, datfiles, rmin: float, rmax: float,
                 else solution.fun)
     rss = float(np.sum(data_fun ** 2))
     n_obs = int(data_fun.size)
-    aic = bic = None
-    if n_obs > 0 and rss > 0:
-        aic = float(n_obs * np.log(rss / n_obs) + 2.0 * n_var)
-        bic = float(n_obs * np.log(rss / n_obs) + n_var * np.log(n_obs))
-
-
-
-
-
     n_idp = n_idp_eff
+    aic = bic = None
+    if n_obs > 0 and rss > 0 and n_idp > 0:
+        aic = float(n_idp * np.log(rss / n_obs) + 2.0 * n_var)
+        bic = float(n_idp * np.log(rss / n_obs)
+                    + n_var * np.log(max(n_idp, 1.0)))
+
     epsilon_r = None
     chi_square = None
     reduced_chi_square = None
@@ -1186,17 +1186,38 @@ def fit_r_space(chi_k, ft, datfiles, rmin: float, rmax: float,
             chi_k, kmin, kmax, kweight=int(primary_kw), dk=float(ft.dk))
     except XAFSConfigError:
         epsilon_r = None
-    if epsilon_r is not None and epsilon_r > 0:
-        data_main = data_r_by_kw[int(primary_kw)]
-        model_main = _ft_model(model_k_final, int(primary_kw))
-        n_grid = int(mask.sum())
-        diff2 = float(np.sum(np.abs(data_main[mask] - model_main[mask]) ** 2))
-        chi_square = (n_idp * diff2
-                      / (2.0 * max(n_grid, 1) * epsilon_r ** 2))
-        reduced_chi_square = chi_square / max(n_idp - n_var, 1.0)
+    n_grid = int(mask.sum())
+    if fit_space == "r" and not multi_kw:
+        if epsilon_r is not None and epsilon_r > 0:
+            data_main = data_r_by_kw[int(primary_kw)]
+            model_main = _ft_model(model_k_final, int(primary_kw))
+            diff2 = float(
+                np.sum(np.abs(data_main[mask] - model_main[mask]) ** 2))
+            chi_square = (n_idp * diff2
+                          / (2.0 * max(n_grid, 1) * epsilon_r ** 2))
+            reduced_chi_square = chi_square / max(n_idp - n_var, 1.0)
+    elif n_obs > 0:
+        snr2_terms = []
+        for w in kw_tuple:
+            try:
+                eps_w = (epsilon_r if int(w) == int(primary_kw)
+                         else estimate_r_noise(
+                             chi_k, kmin, kmax, kweight=int(w),
+                             dk=float(ft.dk)))
+            except XAFSConfigError:
+                eps_w = None
+            if eps_w is not None and eps_w > 0:
+                sr2_w = float(
+                    np.mean(np.abs(data_r_by_kw[int(w)][mask]) ** 2))
+                if np.isfinite(sr2_w) and sr2_w > 0:
+                    snr2_terms.append(sr2_w / (eps_w ** 2))
+        if snr2_terms:
+            chi_square = float(
+                n_idp * (rss / max(n_obs, 1)) * float(np.mean(snr2_terms)))
+            reduced_chi_square = chi_square / max(n_idp - n_var, 1.0)
 
     nidp_scale_factor = float(np.sqrt(
-        max(len(solution.fun) - n_var, 1) / max(n_idp_eff - n_var, 1)))
+        max(n_eff_grid - n_var, 1) / max(n_idp_eff - n_var, 1)))
     return FitResult(
         paths=fit_paths_list,
         s02=(float(solution.x[slot_index[(-2, "s02")]])

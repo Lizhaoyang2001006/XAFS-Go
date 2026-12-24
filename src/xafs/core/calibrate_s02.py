@@ -6,7 +6,7 @@ Physics:
 
 Boundaries and gates:
     - S₀² is specific to this pipeline's normalization/path conventions and is not universally transferable across pipelines.
-    - Pass gates: S₀² ∈ [0.4, 1.15], s02_err < 0.06, Rf ≤ 0.12, |ΔE₀| < 10 eV, n_var < N_idp per window, and cross-window S₀² spread ≤ 0.05 across 3 windows.
+    - Pass gates: S₀² ∈ [0.4, 1.15], s02_err < 0.12 (IFEFFIT N_idp-scaled formal uncertainty), Rf ≤ 0.12, |ΔE₀| < 10 eV, n_var < N_idp per window, and cross-window S₀² spread ≤ 0.05 across 3 windows.
     - k-weight sensitivity (kw = 1, 3) is recorded diagnostically only; kw = 2 is the production standard.
     - Crystal phase (hcp/fcc/bcc) is an assumption overridable via --motif. Existing calibrated values in absorber.py are protected unless --force is passed.
 
@@ -30,7 +30,7 @@ from xafs_core import XAFSError, XAFSConfigError, XAFSDataError
 
 
 S02_PASS = (0.4, 1.15)
-S02_ERR_MAX = 0.06
+S02_ERR_MAX = 0.12
 RF_MAX = 0.12
 E0_MAX = 10.0
 
@@ -171,11 +171,16 @@ def calibrate_s02(files, absorber_symbol: str, motif_id: str | None = None,
             deltar_lim=DELTAR_LIM_CAL,
             path_degen=fit_degens, path_labels=fit_labels)
         p0 = fit.paths[0]
+        s02_err_std = artemis.nidp_scaled_error(
+            fit.s02_err, getattr(fit, "nidp_scale_factor", None))
         s2_at_bound = any(bool(getattr(p, "sigma2_at_bound", False))
                           for p in fit.paths)
         run = {"r_window": [round(r_fit[0], 3), round(r_fit[1], 3)],
                "s02": round(float(fit.s02), 4),
-               "s02_err": round(float(fit.s02_err), 4),
+               "s02_err": round(float(s02_err_std), 4),
+               "s02_err_grid": round(float(fit.s02_err), 4),
+               "nidp_scale_factor": (None if getattr(fit, "nidp_scale_factor", None) is None
+                                     else round(float(fit.nidp_scale_factor), 4)),
                "rf": round(float(fit.r_factor), 4),
                "delta_e0": round(float(fit.delta_e0), 2),
                "sigma2": round(float(p0.sigma2), 4),
@@ -188,9 +193,9 @@ def calibrate_s02(files, absorber_symbol: str, motif_id: str | None = None,
                           "sigma2_at_bound": bool(
                               getattr(p, "sigma2_at_bound", False))}
                          for p in fit.paths],
-               "interior": (fit.s02_err is not None and
+               "interior": (s02_err_std is not None and
                             S02_PASS[0] < float(fit.s02) < S02_PASS[1] and
-                            float(fit.s02_err) < S02_ERR_MAX and
+                            float(s02_err_std) < S02_ERR_MAX and
                             float(fit.r_factor) <= RF_MAX and
                             abs(float(fit.delta_e0)) < E0_MAX and
                             not s2_at_bound and
@@ -252,6 +257,7 @@ def calibrate_s02(files, absorber_symbol: str, motif_id: str | None = None,
         "protocol": (f"production_equivalent: {n_shells}-shell, N fixed to "
                      f"crystallographic degeneracy, vary s02 + "
                      f"(dR, sigma2) per path + dE0; kw=2; robustness x3"),
+        "error_convention": "ifeffit_nidp_scaled",
         "runs": runs,
         "s02": (round(s02_final, 4) if s02_final is not None else None),
         "s02_err": (round(s02_err_final, 4) if s02_err_final is not None

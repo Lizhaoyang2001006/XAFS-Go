@@ -33,6 +33,73 @@ CN_RATIO_OK_LO, CN_RATIO_OK_HI = 0.7, 1.3
 CN_RATIO_WARN_LO, CN_RATIO_WARN_HI = 0.6, 1.4
 
 
+def _resolve_first_shell_idxs(plan_shells: list, path_links: list | None,
+                              n_paths: int) -> list[int]:
+    """Identify all first-shell path indices, including Rayleigh-grouped subshells linked via ``path_links``."""
+    first_idxs: list[int] = []
+    if plan_shells:
+        ss_shells = [
+            (i, float(s.get("reff", s.get("reff_mean", 0.0))))
+            for i, s in enumerate(plan_shells)
+            if s.get("kind") != "ms" and i < n_paths
+        ]
+        if ss_shells:
+            min_r = min(r for _, r in ss_shells)
+            first_idxs = [i for i, r in ss_shells if abs(r - min_r) < 1e-6]
+    if not first_idxs and n_paths > 0:
+        first_idxs = [0]
+
+    first_set = set(first_idxs)
+    changed = True
+    while changed:
+        changed = False
+        for link in (path_links or []):
+            if not isinstance(link, dict) or link.get("degen_ratio") is None:
+                continue
+            t = int(link.get("target", -1))
+            s = int(link.get("source", -1))
+            if not (0 <= t < n_paths and 0 <= s < n_paths):
+                continue
+            if (plan_shells and (
+                    (t < len(plan_shells) and plan_shells[t].get("kind") == "ms")
+                    or (s < len(plan_shells) and plan_shells[s].get("kind") == "ms"))):
+                continue
+            if (t in first_set) != (s in first_set):
+                first_set.add(t)
+                first_set.add(s)
+                changed = True
+    return sorted(first_set)
+
+
+def _rewire_first_shell_links(path_links: list | None,
+                              first_shell_idxs: list[int],
+                              n0_per_path: list[float],
+                              ref_idx: int) -> list[dict]:
+    """Re-root all ``degen_ratio`` constraints among first-shell subshells cleanly to ``ref_idx`` without cycles."""
+    first_set = set(first_shell_idxs)
+    links: dict[int, dict] = {}
+    for link in (path_links or []):
+        t = int(link["target"])
+        s = int(link["source"])
+        if t in first_set and s in first_set and link.get("degen_ratio") is not None:
+            continue
+        links[t] = dict(link)
+    for i in first_shell_idxs:
+        if i == ref_idx:
+            continue
+        prev = links.get(i)
+        ratio = (n0_per_path[i] / n0_per_path[ref_idx]
+                 if n0_per_path[ref_idx] > 0 else 1.0)
+        links[i] = {
+            "target": i,
+            "source": ref_idx,
+            "degen_ratio": round(ratio, 6),
+            "share_deltar": bool(prev.get("share_deltar", False)) if prev else False,
+            "share_sigma2": bool(prev.get("share_sigma2", False)) if prev else False,
+        }
+    return list(links.values())
+
+
 def build_conditional_fit_args(
         plan: dict, n0_mapping: dict, ref_idx: int | None = None) -> dict:
     """Build ``artemis.fit_r_space`` arguments for conditional CN fitting.
@@ -48,19 +115,8 @@ def build_conditional_fit_args(
     n_paths = len(n0_per_path)
     plan_shells = plan.get("shells", [])
 
-
-    first_shell_idxs = []
-    if plan_shells:
-        min_r = min(float(s.get("reff", s.get("reff_mean", 0.0)))
-                    for s in plan_shells)
-        for i, s in enumerate(plan_shells):
-            r = float(s.get("reff", s.get("reff_mean", 0.0)))
-            if abs(r - min_r) < 1e-6:
-                first_shell_idxs.append(i)
-
-    if not first_shell_idxs:
-        first_shell_idxs = [0]
-
+    first_shell_idxs = _resolve_first_shell_idxs(
+        plan_shells, path_links, n_paths)
 
     ref_idx = ref_idx if ref_idx is not None else \
         max(first_shell_idxs, key=lambda i: n0_per_path[i])
@@ -70,28 +126,13 @@ def build_conditional_fit_args(
             "FIT", f"ref_idx {ref_idx} outside path range 0-{n_paths-1}")
 
     n0_total = sum(n0_per_path[i] for i in first_shell_idxs)
-
-
-
-    links = {}
-    for link in path_links:
-        links[link["target"]] = link
-
-    for i in first_shell_idxs:
-        if i == ref_idx:
-            continue
-        ratio = n0_per_path[i] / n0_per_path[ref_idx] if n0_per_path[ref_idx] > 0 else 1.0
-        links[i] = {
-            "target": i, "source": ref_idx,
-            "degen_ratio": round(ratio, 6),
-            "share_deltar": False,
-            "share_sigma2": False,
-        }
+    rewired_links = _rewire_first_shell_links(
+        path_links, first_shell_idxs, n0_per_path, ref_idx)
 
     fit_args = {
         "vary_n": [ref_idx],
         "path_degen": [round(v, 6) for v in n0_per_path],
-        "path_links": list(links.values()),
+        "path_links": rewired_links,
     }
     return {
         "fit_args": fit_args,
@@ -118,16 +159,8 @@ def compute_n_ratio(fit_result: dict, n0_mapping: dict,
                 "n_status": "undef"}
 
 
-    first_idxs = []
-    if plan_shells:
-        min_r = min(float(s.get("reff", s.get("reff_mean", 0.0)))
-                    for s in plan_shells)
-        for i, s in enumerate(plan_shells):
-            r = float(s.get("reff", s.get("reff_mean", 0.0)))
-            if abs(r - min_r) < 1e-6:
-                first_idxs.append(i)
-    if not first_idxs:
-        first_idxs = [0] if len(paths) > 0 else []
+    first_idxs = _resolve_first_shell_idxs(
+        plan_shells, n0_mapping.get("path_links"), len(paths))
 
     n_fit_total = 0.0
     n0_total = 0.0
@@ -346,7 +379,7 @@ def _conditional_fit_qualified(cond_fit: dict, cond_paths: list,
             if ne is None:
                 reasons.append(f"{stage} {label} first-shell N formal uncertainty missing")
             elif (_num(ne) is None or nval is None
-                  or float(ne) < 0 or float(ne) > 1.0
+                  or float(ne) < 0 or float(ne) > 4.0
                   or float(ne) > 0.5 * nval):
                 reasons.append(f"{stage} {label} N formal uncertainty too large or invalid")
     return (not reasons), reasons
@@ -395,16 +428,8 @@ def run_conditional_cn(
         rmax = float(plan.get("rmax", 4.0))
 
 
-    first_shell_idxs = []
-    if plan_shells:
-        min_r = min(float(s.get("reff", s.get("reff_mean", 0.0)))
-                    for s in plan_shells)
-        for i, s in enumerate(plan_shells):
-            r = float(s.get("reff", s.get("reff_mean", 0.0)))
-            if abs(r - min_r) < 1e-6:
-                first_shell_idxs.append(i)
-    if not first_shell_idxs:
-        first_shell_idxs = [0]
+    first_shell_idxs = _resolve_first_shell_idxs(
+        plan_shells, path_links, n_paths)
 
 
     if ref_idx is None:
@@ -442,24 +467,12 @@ def run_conditional_cn(
         fit_space="r")
 
 
-    links = {}
-    for link in path_links:
-        links[link["target"]] = link
-
-    for i in first_shell_idxs:
-        if i == ref_idx:
-            continue
-        ratio = n0_per_path[i] / n0_per_path[ref_idx] if n0_per_path[ref_idx] > 0 else 1.0
-        links[i] = {
-            "target": i, "source": ref_idx,
-            "degen_ratio": round(ratio, 6),
-            "share_deltar": False,
-            "share_sigma2": False,
-        }
+    rewired_links = _rewire_first_shell_links(
+        path_links, first_shell_idxs, n0_per_path, ref_idx)
 
     if verbose:
         print(f"  [P3-2] Conditional-CN fit: vary_n=[{ref_idx}], "
-              f"path_links={len(links)} (non-reference first-shell paths bound to reference)")
+              f"path_links={len(rewired_links)} (non-reference first-shell paths bound to reference)")
     fit_conditional = artemis.fit_r_space(
         res.chi_k, res.ft, plan["files"],
         rmin=rmin, rmax=rmax,
@@ -468,7 +481,7 @@ def run_conditional_cn(
         s02=s02, vary_delta_e0=True, vary_n=[ref_idx],
         path_degen=[round(v, 6) for v in n0_per_path],
         path_labels=plan["labels"],
-        path_links=list(links.values()),
+        path_links=rewired_links,
         ms_links=_ms_links,
         isotropic_deltar=_iso_dr,
         sigma2_groups=_s2_groups,
@@ -522,7 +535,8 @@ def run_conditional_cn(
          "n_independent": float(fit_conditional.n_independent),
          "rank_deficient": bool(getattr(fit_conditional, "rank_deficient", False))},
         [{"label": p.label, "N": float(p.degeneracy),
-          "N_err": (float(p.n_err) if p.n_err is not None else None),
+          "N_err": artemis.nidp_scaled_error(
+              p.n_err, getattr(fit_conditional, "nidp_scale_factor", None)),
           "sigma2": float(p.sigma2),
           "sigma2_at_bound": bool(getattr(p, "sigma2_at_bound", False))}
          for p in fit_conditional.paths],
@@ -622,10 +636,13 @@ def run_conditional_cn(
         "kmax": float(res.ft.kmax),
         "kweight": kweight_value,
         "fit_protocol": conditional_protocol,
+        "error_convention": "ifeffit_nidp_scaled",
         "fixed_n_paths": [
             {"label": p.label, "reff": float(p.r),
              "N": float(p.degeneracy),
-             "N_err": (float(p.n_err) if p.n_err is not None else None),
+             "N_err": artemis.nidp_scaled_error(
+                 p.n_err, getattr(fit_fixed, "nidp_scale_factor", None)),
+             "N_err_grid": (float(p.n_err) if p.n_err is not None else None),
              "delta_r": float(p.delta_r),
              "sigma2": float(p.sigma2)}
             for p in fit_fixed.paths
@@ -633,7 +650,9 @@ def run_conditional_cn(
         "conditional_n_paths": [
             {"label": p.label, "reff": float(p.r),
              "N": float(p.degeneracy),
-             "N_err": (float(p.n_err) if p.n_err is not None else None),
+             "N_err": artemis.nidp_scaled_error(
+                 p.n_err, getattr(fit_conditional, "nidp_scale_factor", None)),
+             "N_err_grid": (float(p.n_err) if p.n_err is not None else None),
              "delta_r": float(p.delta_r),
              "sigma2": float(p.sigma2)}
             for p in fit_conditional.paths

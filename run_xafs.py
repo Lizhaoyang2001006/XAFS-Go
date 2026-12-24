@@ -47,6 +47,7 @@ if str(_SRC_DIR) not in sys.path:
 import xafs  # noqa: E402,F401
 
 import absorber as absorber_mod  # noqa: E402
+import artemis_stats  # noqa: E402
 import cn_table  # noqa: E402
 import cif_gate  # noqa: E402
 import phase_resolver  # noqa: E402
@@ -76,8 +77,24 @@ if hasattr(sys.stderr, "reconfigure"):
 def _serialize_fit_obj(fit) -> dict:
     """Serialize a FitResult object into a JSON-safe summary dict (for *_fit.json)."""
     sf = getattr(fit, "nidp_scale_factor", None)
+
+    def _sc(val):
+        return artemis_stats.nidp_scaled_error(val, sf)
+
+    def _sc_opt(val):
+        return None if (val is None or sf is None) else artemis_stats.nidp_scaled_error(val, sf)
+
+    mix_w = ([{"group": w["group"], "weight": float(w["weight"]),
+               "weight_err": _sc(w["weight_err"]),
+               "weight_err_grid": float(w["weight_err"])}
+              for w in fit.mixture_weights]
+             if fit.mixture_weights else None)
     return {
-        "delta_e0": fit.delta_e0, "delta_e0_err": fit.delta_e0_err,
+        "error_convention": "ifeffit_nidp_scaled",
+        "delta_e0": fit.delta_e0,
+        "delta_e0_err": _sc(fit.delta_e0_err),
+        "delta_e0_err_nidp": _sc_opt(fit.delta_e0_err),
+        "delta_e0_err_grid": fit.delta_e0_err,
         "r_factor": fit.r_factor, "n_independent": fit.n_independent,
         "n_variables": fit.n_variables, "overfit": fit.overfit,
         "optimizer_success": getattr(fit, "optimizer_success", None),
@@ -92,7 +109,7 @@ def _serialize_fit_obj(fit) -> dict:
         "epsilon_r": fit.epsilon_r,
         "chi_square": fit.chi_square,
         "reduced_chi_square": fit.reduced_chi_square,
-        "mixture_weights": fit.mixture_weights,
+        "mixture_weights": mix_w,
         "parameter_names": fit.parameter_names,
         "correlation": ([[round(float(v), 5) for v in row]
                          for row in fit.correlation]
@@ -100,13 +117,18 @@ def _serialize_fit_obj(fit) -> dict:
         "paths": [{"label": p.label,
                    "scatterer": str(getattr(p, "scatterer", "") or ""),
                    "reff": p.reff,
-                   "N": p.degeneracy, "N_err": p.n_err,
-                   "N_err_nidp": (None if (p.n_err is None or sf is None)
-                                  else float(p.n_err) * float(sf)),
-                   "R": p.r, "R_err": p.delta_r_err,
-                   "R_err_nidp": (None if (p.delta_r_err is None or sf is None)
-                                  else float(p.delta_r_err) * float(sf)),
-                   "sigma2": p.sigma2, "sigma2_err": p.sigma2_err,
+                   "N": p.degeneracy,
+                   "N_err": _sc(p.n_err),
+                   "N_err_nidp": _sc_opt(p.n_err),
+                   "N_err_grid": p.n_err,
+                   "R": p.r,
+                   "R_err": _sc(p.delta_r_err),
+                   "R_err_nidp": _sc_opt(p.delta_r_err),
+                   "R_err_grid": p.delta_r_err,
+                   "sigma2": p.sigma2,
+                   "sigma2_err": _sc(p.sigma2_err),
+                   "sigma2_err_nidp": _sc_opt(p.sigma2_err),
+                   "sigma2_err_grid": p.sigma2_err,
                    "sigma2_at_bound": p.sigma2_at_bound}
                   for p in fit.paths],
     }
@@ -123,8 +145,12 @@ def _fit_outputs(fit_out, outdir: Path, stem: str) -> dict:
     meta["diagnostic_only"] = qual["diagnostic_only"]
     if mode == "l1_first_shell":
         l1 = fit_out["l1"]
-        rows = [[l1.get("ligand", ""), l1.get("N"), l1.get("N_err"),
-                 l1.get("R"), l1.get("R_err"), l1.get("sigma2"), "",
+        l1_n_err = (l1.get("N_err_nidp") if l1.get("N_err_nidp") is not None
+                    else l1.get("N_err"))
+        l1_s2_err = l1.get("sigma2_err")
+        rows = [[l1.get("ligand", ""), l1.get("N"), l1_n_err,
+                 l1.get("R"), l1.get("R_err"), l1.get("sigma2"),
+                 "" if l1_s2_err is None else l1_s2_err,
                  l1.get("r0"), l1.get("delta_e0"), l1.get("rf"),
                  l1.get("n_independent"), l1.get("n_variables")]]
         scatterers = [l1.get("ligand", "")]
@@ -132,11 +158,17 @@ def _fit_outputs(fit_out, outdir: Path, stem: str) -> dict:
             meta["fit"] = _serialize_fit_obj(fit_out["fit"])
     else:
         fit = fit_out["fit"]
+        sf = getattr(fit, "nidp_scale_factor", None)
         rows = []
         scatterers = []
         for p in fit.paths:
-            rows.append([p.label, p.degeneracy, p.n_err, p.r, p.delta_r_err,
-                         p.sigma2, p.sigma2_err, p.reff, fit.delta_e0,
+            rows.append([p.label, p.degeneracy,
+                         artemis_stats.nidp_scaled_error(p.n_err, sf),
+                         p.r,
+                         artemis_stats.nidp_scaled_error(p.delta_r_err, sf),
+                         p.sigma2,
+                         artemis_stats.nidp_scaled_error(p.sigma2_err, sf),
+                         p.reff, fit.delta_e0,
                          fit.r_factor, fit.n_independent, fit.n_variables])
             scatterers.append(str(getattr(p, "scatterer", "") or ""))
         meta["fit"] = _serialize_fit_obj(fit)

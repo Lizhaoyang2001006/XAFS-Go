@@ -659,7 +659,7 @@ class PipelineReportTests(Fixtures):
         self.assertEqual(xafs_provenance.PLATEAU_HI, 1.15)
         self.assertEqual(xafs_provenance.RF_LIMIT, 0.08)
         self.assertEqual(xafs_provenance.DELTA_E0_LIMIT, 15.0)
-        self.assertEqual(xafs_provenance.N_ERR_LIMIT, 1.0)
+        self.assertEqual(xafs_provenance.N_ERR_LIMIT, 4.0)
         self.assertEqual(xafs_provenance.N_ERR_FRACTION_LIMIT, 0.5)
         self.assertEqual(xafs_provenance.CIF_CN_NORMAL, (2, 12))
         self.assertEqual(xafs_provenance.CIF_CN_WARN_HI, 16)

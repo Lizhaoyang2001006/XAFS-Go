@@ -442,12 +442,13 @@ def cif_hetero_cocupancy_branches(cif_path, absorber: str, rmax: float = 6.0,
         any_hetero = any_hetero or hetero
         shell_branches = []
         for el, agg in sorted(by_el.items()):
-            occ_mean = agg["occ_sum"] / max(agg["count"], 1)
+            degen_el = float(agg["occ_sum"])
+            occ_shell = degen_el / max(n_geom, 1)
             branch = {
                 "distance": float(sh["distance"]),
                 "element": el,
-                "occ": float(occ_mean),
-                "degen": float(n_geom * occ_mean),
+                "occ": float(occ_shell),
+                "degen": float(degen_el),
                 "shell": int(si),
                 "n_geom": int(n_geom),
             }

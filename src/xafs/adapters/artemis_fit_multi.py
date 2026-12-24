@@ -391,14 +391,18 @@ def fit_multi_datasets(
                 gi = debye_of[k]
                 model = debye_groups[gi]
                 T = float(datasets[k[0]]["temperature_K"])
-                reff = float(ds_paths[k[0]][k[1]].reff)
+                p_obj = ds_paths[k[0]][k[1]]
+                reff = float(p_obj.reff)
+                rnorm_b = getattr(
+                    getattr(p_obj, "_feffdat", None), "rnorman", None)
                 return correlated_debye_sigma2(
                     T, _slot_value(x, ("debye", gi, "theta_d")), reff,
                     float(model["mass_absorber"]),
                     float(model["mass_scatterer"]),
                     k_debye=model.get("k_debye"),
                     sigma2_static=_slot_value(
-                        x, ("debye", gi, "sigma2_static")))
+                        x, ("debye", gi, "sigma2_static")),
+                    rnorman_bohr=rnorm_b)
             if k in bound_sigma2:
                 if k in seen:
                     raise XAFSConfigError(
@@ -567,7 +571,10 @@ def fit_multi_datasets(
                 i_static = slot_index[("debye", gi, "sigma2_static")]
                 i_theta = slot_index[("debye", gi, "theta_d")]
                 T = float(datasets[k[0]]["temperature_K"])
-                reff = float(ds_paths[k[0]][k[1]].reff)
+                p_obj = ds_paths[k[0]][k[1]]
+                reff = float(p_obj.reff)
+                rnorm_b = getattr(
+                    getattr(p_obj, "_feffdat", None), "rnorman", None)
                 m_abs = float(model["mass_absorber"])
                 m_sc = float(model["mass_scatterer"])
                 kd = model.get("k_debye")
@@ -575,17 +582,17 @@ def fit_multi_datasets(
                 static = float(solution.x[i_static])
                 f0 = correlated_debye_sigma2(
                     T, theta, reff, m_abs, m_sc, k_debye=kd,
-                    sigma2_static=static)
+                    sigma2_static=static, rnorman_bohr=rnorm_b)
 
                 d_s = 1e-4
                 f_s = correlated_debye_sigma2(
                     T, theta, reff, m_abs, m_sc, k_debye=kd,
-                    sigma2_static=static + d_s)
+                    sigma2_static=static + d_s, rnorman_bohr=rnorm_b)
                 d_static = (f_s - f0) / d_s
                 d_t = 0.5
                 f_t = correlated_debye_sigma2(
                     T, theta + d_t, reff, m_abs, m_sc, k_debye=kd,
-                    sigma2_static=static)
+                    sigma2_static=static, rnorman_bohr=rnorm_b)
                 d_theta = (f_t - f0) / d_t
                 var = (d_static ** 2 * errors[i_static] ** 2
                        + d_theta ** 2 * errors[i_theta] ** 2
@@ -696,11 +703,11 @@ def fit_multi_datasets(
 
 
 
-    def _aic_bic(rss, n_obs, k):
-        if n_obs <= 0 or rss <= 0:
+    def _aic_bic(rss, n_obs, n_eff, k):
+        if n_obs <= 0 or rss <= 0 or n_eff <= 0:
             return None, None
-        base = n_obs * np.log(rss / n_obs)
-        return float(base + 2.0 * k), float(base + k * np.log(n_obs))
+        base = n_eff * np.log(rss / n_obs)
+        return float(base + 2.0 * k), float(base + k * np.log(max(n_eff, 1.0)))
 
     ds_aic, ds_bic = [], []
     for di in range(n_ds):
@@ -709,11 +716,12 @@ def fit_multi_datasets(
         rss_d = float(np.sum(np.abs(ds_data_r[di][m] - model_d[m]) ** 2))
         n_d = 2 * int(m.sum())
         k_d = int(variables_for_dataset(di))
-        a_d, b_d = _aic_bic(rss_d, n_d, k_d)
+        a_d, b_d = _aic_bic(rss_d, n_d, float(_ds_n_idp_eff[di]), k_d)
         ds_aic.append(a_d)
         ds_bic.append(b_d)
     global_aic, global_bic = _aic_bic(
-        float(np.sum(scaled_res ** 2)), int(scaled_res.size), int(n_var))
+        float(np.sum(scaled_res ** 2)), int(scaled_res.size),
+        float(_n_idp_total_eff), int(n_var))
 
 
     n_idp_total = 0.0
@@ -749,8 +757,8 @@ def fit_multi_datasets(
         n_idp_total += n_idp
         n_var_di = int(variables_for_dataset(di))
         nidp_sf_di = float(np.sqrt(
-            max(len(solution.fun) - n_var_di, 1) /
-            max(float(n_idp) - n_var_di, 1)))
+            max(len(solution.fun) - n_var, 1) /
+            max(float(_n_idp_total_eff) - n_var, 1)))
         fit_results.append(FitResult(
             paths=fit_paths,
             s02=float(d["s02"]),

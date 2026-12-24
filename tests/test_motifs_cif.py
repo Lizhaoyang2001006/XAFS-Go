@@ -2331,6 +2331,12 @@ O1 O 0 0 0 0.5
         self.assertEqual(pool["elements_total"], 5)
         self.assertEqual(pool["pool_state_counts"], {"resolved": 5})
 
+        import calibrate_s02
+
+        # Live calibrate_s02.S02_ERR_MAX uses the IFEFFIT N_idp-scaled gate (0.12),
+        # while the frozen T5 source pool retains the historical oversampled-grid
+        # gate (0.06) under which those committed certificates were generated.
+        self.assertEqual(calibrate_s02.S02_ERR_MAX, 0.12)
         self.assertEqual(build_source_pool.build_pool(), pool)
 
         rows = {row["element"]: row for row in pool["elements"]}
@@ -2726,3 +2732,50 @@ Ru1 Ru 0.5 0.5 0.5 0.3
             g = cif_gate.gate_cif(comment_bypass, "Fe")
             self.assertFalse(g.ok)
             self.assertEqual(g.code, "occupancy_missing")
+
+    def test_probe_p13_hetero_cocupancy_nonuniform_cn_conservation(self):
+        """[P1-3] Mixed pure + co-occupied sites in one shell preserve Σ degen == n_geom and Σ occ == 1."""
+        # P1 cell with 6 neighbors around origin Fe near R ≈ 2.00-2.04 Å:
+        # 4 pure O (occ=1.0) + 2 co-occupied Ti(0.6)/Ru(0.4).
+        cif_text = """data_test_hetero_nonuniform
+_cell_length_a 10.0
+_cell_length_b 10.0
+_cell_length_c 10.0
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_symmetry_space_group_name_H-M 'P 1'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+_atom_site_occupancy
+Fe1 Fe 0.0 0.0 0.0 1.0
+O1 O 0.200 0.0 0.0 1.0
+O2 O -0.200 0.0 0.0 1.0
+O3 O 0.0 0.200 0.0 1.0
+O4 O 0.0 -0.200 0.0 1.0
+Ti1 Ti 0.0 0.0 0.204 0.6
+Ru1 Ru 0.0 0.0 0.204 0.4
+Ti2 Ti 0.0 0.0 -0.204 0.6
+Ru2 Ru 0.0 0.0 -0.204 0.4
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            cif = Path(tmp) / "hetero_nonuniform.cif"
+            cif.write_text(cif_text, encoding="utf-8")
+            out = artemis.cif_hetero_cocupancy_branches(
+                cif, "Fe", rmax=3.0, delta_z=3, occ_min=0.10)
+        self.assertFalse(out["single_element_approx"])
+        self.assertEqual(len(out["shells"]), 1)
+        sh = out["shells"][0]
+        self.assertEqual(sh["n_geom"], 6)
+        by_el = {b["element"]: b for b in sh["branches"]}
+        self.assertAlmostEqual(by_el["O"]["degen"], 4.0, places=12)
+        self.assertAlmostEqual(by_el["Ti"]["degen"], 1.2, places=12)
+        self.assertAlmostEqual(by_el["Ru"]["degen"], 0.8, places=12)
+        self.assertAlmostEqual(
+            sum(b["degen"] for b in sh["branches"]), 6.0, places=12)
+        self.assertAlmostEqual(
+            sum(b["occ"] for b in sh["branches"]), 1.0, places=12)

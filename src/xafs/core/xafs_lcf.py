@@ -424,10 +424,14 @@ def run_lcf(target_x, target_y, standards: dict, xmin: float, xmax: float,
 # ================================================================
 
 def run_pca(spectra: list, xmin: float, xmax: float) -> dict:
-    """Perform SVD on a set of spectra and report explained variance, Malinowski IND, and SPOIL metrics.
+    """Perform uncentered Malinowski factor-analysis SVD on a set of spectra and report explained variance, Malinowski IND, and reconstruction metrics.
 
         ``spectra``: ``[(name, x, y), ...]``. All spectra are interpolated onto the
-        common grid of the first spectrum and mean-centered column-wise prior to SVD.
+        common grid of the first spectrum; SVD is performed directly on the uncentered
+        spectral matrix ``Y`` (Malinowski, *Anal. Chem.* 1977, 49, 612; Wasserman et al.,
+        *J. Synchrotron Rad.* 1999, 6, 284) so closure-constrained mixtures of ``K``
+        chemical end-members span a ``K``-dimensional subspace rather than collapsing
+        to ``K - 1`` with a spurious zero eigenvalue.
 
     """
     if len(spectra) < 2:
@@ -450,29 +454,41 @@ def run_pca(spectra: list, xmin: float, xmax: float) -> dict:
     Y = np.column_stack([np.interp(grid, sx, sy)
                          for _, sx, sy in prepared])
     mean = Y.mean(axis=1, keepdims=True)
-    Yc = Y - mean
-    U, s, Vt = np.linalg.svd(Yc, full_matrices=False)
+    U, s_raw, Vt = np.linalg.svd(Y, full_matrices=False)
+    n_energy, n_samples = Y.shape
+    sv_tol = (float(s_raw[0]) * max(n_energy, n_samples)
+              * np.finfo(float).eps if s_raw.size else 0.0)
+    s = np.where(s_raw > sv_tol, s_raw, 0.0)
     evals = s ** 2
     total = float(np.sum(evals))
     evr = (evals / total) if total > 0 else np.zeros_like(evals)
     cumulative = np.cumsum(evr)
-    n_comp = int(np.searchsorted(cumulative, 0.99) + 1)
+
+    # Malinowski factor indicator function (k = 1 .. min(n_samples, n_energy) - 1 retained factors):
+    #   RE(k)  = sqrt(Σ_{i>=k} λ_i / (n_energy * (n_samples - k)))
+    #   IND(k) = RE(k) / (n_samples - k)^2
+    max_k = min(n_samples, n_energy)
+    ind = []
+    for k_keep in range(1, max_k):
+        rem = float(np.sum(evals[k_keep:]))
+        c_rem = n_samples - k_keep
+        re_k = float(np.sqrt(rem / max(n_energy * c_rem, 1)))
+        ind.append(float(re_k / (c_rem ** 2)))
+
+    if ind and n_samples >= 3:
+        n_ind = int(np.argmin(ind)) + 1
+    else:
+        n_ind = int(np.searchsorted(cumulative, 0.999) + 1)
+        n_ind = max(1, min(n_ind, len(s)))
+
+    if n_samples >= 3 and ind:
+        n_comp = n_ind
+    else:
+        n_comp = int(np.searchsorted(cumulative, 0.999) + 1)
     n_comp = max(1, min(n_comp, len(s)))
 
-    # Malinowski indicator: IND_k = sqrt(Σ_{i>k} λ_i / ((n−k)(m−k)))
-    n_samples = Y.shape[1]
-    n_energy = Y.shape[0]
-    ind = []
-    for k in range(min(n_samples, n_energy)):
-        num = float(np.sum(evals[k:]))
-        den = float(max((n_samples - k) * (n_energy - k), 1))
-        ind.append(float(np.sqrt(num / den)))
-    n_ind = int(np.argmin(ind)) if ind else 0
-
-
     k = n_comp
-    recon_c = U[:, :k] @ (U[:, :k].T @ Yc)
-    recon = recon_c + mean
+    recon = U[:, :k] @ (U[:, :k].T @ Y)
     spoils = {}
     for i, (name, _, _) in enumerate(prepared):
         denom = float(np.sum(Y[:, i] ** 2))
@@ -481,6 +497,7 @@ def run_pca(spectra: list, xmin: float, xmax: float) -> dict:
 
     return {
         "x": grid,
+        "singular_values": s.tolist(),
         "eigenvalues": evals.tolist(),
         "explained_variance_ratio": evr.tolist(),
         "cumulative_variance": cumulative.tolist(),
@@ -489,6 +506,7 @@ def run_pca(spectra: list, xmin: float, xmax: float) -> dict:
         "n_components_ind": n_ind,
         "spoils": spoils,
         "mean": mean[:, 0].tolist(),
+        "centered": False,
         "components": U.tolist(),
         "scores": (U * s).tolist(),
         "loadings": Vt.tolist(),
@@ -498,38 +516,56 @@ def run_pca(spectra: list, xmin: float, xmax: float) -> dict:
 
 
 def _grid_on_pca(pca: dict, x, y):
-    """Interpolate a candidate spectrum onto the PCA grid and subtract the training-set column mean."""
+    """Interpolate a candidate spectrum onto the PCA grid (subtracting mean only for legacy centered PCA dicts)."""
     grid = np.asarray(pca["x"], dtype=float)
-    mean = np.asarray(pca["mean"], dtype=float)
     x, y = _as_xy(x, y, "target_transform candidate")
     yg = np.interp(grid, x, y)
-    return yg - mean
+    if pca.get("centered", False) and "mean" in pca:
+        return yg - np.asarray(pca["mean"], dtype=float)
+    return yg
 
 
 def target_transform(pca: dict, candidates, n_components: int | None = None,
                      spoil_good: float = 3.0,
                      spoil_poor: float = 6.0) -> dict:
-    """B10-2: Malinowski Target Transformation (SPOIL criterion).
+    """B10-2: Malinowski Target Transformation (SPOIL criterion, Malinowski, *Anal. Chim. Acta* 1978, 103, 339).
 
-        Projects a mean-centered candidate spectrum ``c`` onto the top ``k`` principal
-        components and reconstructs it::
+        Projects a candidate spectrum ``c`` onto the top ``k`` abstract factors ``U_k``
+        with transformation vector ``b = Y_k^+ c`` (``||b||₂ = ||Σ_k⁻¹ U_kᵀ c||₂``)::
 
-            p = U_kᵀ c,   r = U_k p
-            RET   = sqrt(Σ(c - r)² / (n - k))
-            REP   = sqrt(Σr² / n)
+            p   = U_kᵀ c,   r = U_k p
+            AET = sqrt(Σ(c - r)² / (n_energy - k))
+            RE  = sqrt(Σ_{i>=k} λ_i / (n_energy * (n_samples - k)))
+            REP = RE * ||Σ_k⁻¹ p||₂
+            RET = sqrt(max(AET² - REP², 0))
             SPOIL = RET / REP
 
-        Lower SPOIL indicates stronger resemblance to a true end-member:
-        ``< spoil_good`` good, ``< spoil_poor`` fair, ``< 2*spoil_poor`` poor,
-        else unacceptable. Sets ``SPOIL = inf`` and flags ``degenerate`` when ``REP == 0``.
+        Lower SPOIL indicates stronger agreement with a true chemical end-member:
+        ``<= spoil_good`` (3.0) good, ``<= spoil_poor`` (6.0) fair, ``<= 2*spoil_poor``
+        poor, else unacceptable. Sets ``SPOIL = inf`` and flags ``degenerate`` when
+        the candidate has zero projection onto ``U_k``.
 
     """
     grid = np.asarray(pca["x"], dtype=float)
     U = np.asarray(pca["components"], dtype=float)
     n = int(grid.size)
+    c_cols = int(pca.get("n_samples") or U.shape[1])
+    evals = np.asarray(pca.get("eigenvalues") or [], dtype=float)
+    if "singular_values" in pca and pca["singular_values"] is not None:
+        s_all = np.asarray(pca["singular_values"], dtype=float)
+    elif evals.size:
+        s_all = np.sqrt(np.maximum(evals, 0.0))
+    else:
+        s_all = np.ones(U.shape[1], dtype=float)
+
     k = int(n_components or pca.get("n_components") or 1)
     k = max(1, min(k, U.shape[1]))
     Uk = U[:, :k]
+    sk = s_all[:k]
+    rem_evals = float(np.sum(evals[k:])) if (evals.size > k and k < c_cols) else 0.0
+    re_k = (float(np.sqrt(rem_evals / max(n * (c_cols - k), 1)))
+            if (evals.size > k and k < c_cols) else 0.0)
+
     out = {}
     for item in candidates:
         if isinstance(item, dict):
@@ -541,10 +577,25 @@ def target_transform(pca: dict, candidates, n_components: int | None = None,
         p = Uk.T @ c
         r = Uk @ p
         dof = max(n - k, 1)
-        ret = float(np.sqrt(np.sum((c - r) ** 2) / dof))
-        rep = float(np.sqrt(np.sum(r ** 2) / n))
-        degenerate = rep <= 1e-14
-        spoil = float("inf") if degenerate else ret / rep
+        aet = float(np.sqrt(np.sum((c - r) ** 2) / dof))
+        r_rms = float(np.sqrt(np.sum(r ** 2) / max(n, 1)))
+        c_rms = float(np.sqrt(np.sum(c ** 2) / max(n, 1)))
+        valid_s = sk > 1e-14
+        degenerate = bool(r_rms <= 1e-14 * max(c_rms, 1.0) or not np.any(valid_s))
+        if degenerate:
+            rep = 0.0
+            ret = aet
+            spoil = float("inf")
+        else:
+            b_norm = float(np.linalg.norm(p[valid_s] / sk[valid_s]))
+            rep = float(re_k * b_norm)
+            if rep <= 1e-15:
+                ret = aet
+                spoil = (0.0 if aet <= 1e-10 * max(c_rms, 1.0)
+                         else float("inf"))
+            else:
+                ret = float(np.sqrt(max(aet ** 2 - rep ** 2, 0.0)))
+                spoil = ret / rep
         if degenerate:
             rating = "unacceptable"
         elif spoil <= float(spoil_good):
@@ -555,7 +606,7 @@ def target_transform(pca: dict, candidates, n_components: int | None = None,
             rating = "poor"
         else:
             rating = "unacceptable"
-        out[name] = {"spoils": spoil, "ret": ret, "rep": rep,
+        out[name] = {"spoils": spoil, "aet": aet, "ret": ret, "rep": rep,
                      "rating": rating, "degenerate": bool(degenerate),
                      "n_components": k}
     return out

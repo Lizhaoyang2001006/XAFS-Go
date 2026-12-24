@@ -13,7 +13,7 @@ import numpy as np
 
 import artemis
 import cn_table
-from artemis_stats import fit_result_numeric_ok
+from artemis_stats import fit_result_numeric_ok, nidp_scaled_error
 import result_qualification
 import structure_id
 import structure_lib
@@ -1396,10 +1396,12 @@ def fit_identified(res, motif_id: str | None = None,
                 p_value = (None if conf is None
                            else float(max(0.0, 1.0 - float(conf))))
                 n_err = mm_path.n_err
+                n_err_nidp = nidp_scaled_error(
+                    n_err, getattr(fit, "nidp_scale_factor", None))
                 significant = bool(
                     p_value is not None and p_value < 0.05
-                    and n_err is not None
-                    and float(mm_path.degeneracy) > float(n_err))
+                    and n_err_nidp is not None
+                    and float(mm_path.degeneracy) > n_err_nidp)
                 mm_bond_ftest = {
                     "partner": partner,
                     "f_stat": (None if ftest.get("F") is None
@@ -1410,6 +1412,7 @@ def fit_identified(res, motif_id: str | None = None,
                                             - fit.r_factor),
                     "n_mm": float(mm_path.degeneracy),
                     "n_mm_err": (None if n_err is None else float(n_err)),
+                    "n_mm_err_nidp": n_err_nidp,
                     "r_mm": float(mm_path.r),
                     "dfn": int(ftest.get("dfn", 0)),
                     "dfd": float(ftest.get("dfd", 0.0)),
@@ -1424,9 +1427,11 @@ def fit_identified(res, motif_id: str | None = None,
 
 
 
+    _sf_main = getattr(fit, "nidp_scale_factor", None)
     n_err_bad = any(
-        p.n_err is not None and (p.n_err > 1.0
-                                 or p.n_err > 0.5 * p.degeneracy)
+        p.n_err is not None
+        and (nidp_scaled_error(p.n_err, _sf_main) > 4.0
+             or nidp_scaled_error(p.n_err, _sf_main) > 0.5 * p.degeneracy)
         for p in fit.paths)
 
 
@@ -1461,8 +1466,8 @@ def fit_identified(res, motif_id: str | None = None,
                               for w in fit.mixture_weights)
         weight_err_bad = any(
             (not math.isfinite(w["weight_err"]))
-            or w["weight_err"] > 0.15
-            or w["weight_err"] > 0.5 * w["weight"]
+            or nidp_scaled_error(w["weight_err"], _sf_main) > 0.15
+            or nidp_scaled_error(w["weight_err"], _sf_main) > 0.5 * w["weight"]
             for w in fit.mixture_weights)
     weight_degenerate = bool(plan["weight_degenerate_pairs"])
     weights_reliable = None
@@ -1535,7 +1540,7 @@ def fit_identified(res, motif_id: str | None = None,
                 n1=float(fit.paths[0].degeneracy),
                 r1=float(fit.paths[0].r),
                 n1_err=(None if fit.paths[0].n_err is None
-                        else float(fit.paths[0].n_err)),
+                        else float(nidp_scaled_error(fit.paths[0].n_err, _sf_main))),
                 n2=n2_val, lattice=lat)
             if est.get("regime") != "bulk_limit":
                 nanoparticle_size = est
@@ -1553,7 +1558,8 @@ def fit_identified(res, motif_id: str | None = None,
             n_ab = float(sum(p.degeneracy for p in ab_paths))
 
             def _quad_err(paths):
-                errs = [p.n_err for p in paths if p.n_err is not None]
+                errs = [nidp_scaled_error(p.n_err, _sf_main)
+                        for p in paths if p.n_err is not None]
                 if len(errs) != len(paths):
                     return None
                 return float(np.sqrt(sum(float(e) ** 2 for e in errs)))
@@ -1699,7 +1705,12 @@ def fit_identified(res, motif_id: str | None = None,
            "optimizer_nfev": getattr(fit, "optimizer_nfev", None),
            "coverage_ok": sid.get("coverage_ok"), "cn_reliable": cn_reliable,
            "weights_reliable": weights_reliable,
-           "mixture_weights": (fit.mixture_weights if fit_weights else None),
+           "mixture_weights": (
+               [{"group": w["group"], "weight": float(w["weight"]),
+                 "weight_err": nidp_scaled_error(w["weight_err"], _sf_main),
+                 "weight_err_grid": float(w["weight_err"])}
+                for w in fit.mixture_weights]
+               if (fit_weights and fit.mixture_weights) else None),
            "flags": flags,
            "structure": sid, "rmin": plan["rmin"], "rmax": plan["rmax"],
            "s02": absorber.s02, "s02_source": s02_label,
@@ -1730,7 +1741,7 @@ def fit_identified(res, motif_id: str | None = None,
                truncated_shells=len(plan["truncated"]),
                fit_weights=fit_weights)}
     if fit_weights and fit.mixture_weights:
-        w_max_err = max(float(w["weight_err"])
+        w_max_err = max(float(nidp_scaled_error(w["weight_err"], _sf_main))
                         for w in fit.mixture_weights)
         out["weights_systematics"] = {
             "relative_1sigma": round(math.hypot(0.20, w_max_err), 4),
@@ -1863,21 +1874,25 @@ def fit_identified(res, motif_id: str | None = None,
         out["fit_quantitative"] = False
         out["fit_diagnostic_only"] = True
     if verbose:
-        print(f"       ΔE0={fit.delta_e0:+.2f}±{fit.delta_e0_err:.2f} eV  "
+        _e0_err_disp = nidp_scaled_error(fit.delta_e0_err, _sf_main)
+        _alpha_err_disp = nidp_scaled_error(fit.lattice_strain_err, _sf_main)
+        print(f"       ΔE0={fit.delta_e0:+.2f}±{_e0_err_disp:.2f} eV  "
               f"Rf={fit.r_factor:.4f}  vars={fit.n_variables}/"
               f"N_idp={fit.n_independent:.1f}"
               + ("" if fit.lattice_strain is None else
                  f"  α={fit.lattice_strain:+.5f}"
-                 f"±{fit.lattice_strain_err:.5f}"))
+                 f"±{_alpha_err_disp:.5f}"))
         if fit_weights and fit.mixture_weights:
             print("       Phase fractions (linear chi weights summing to 1): ")
             for w in fit.mixture_weights:
+                _w_err_disp = nidp_scaled_error(w["weight_err"], _sf_main)
                 print(f"         {w['group']:<18} w={w['weight']:.4f}"
-                      f"±{w['weight_err']:.4f}")
+                      f"±{_w_err_disp:.4f}")
         ntag = "N_eff" if fit_weights else "N"
         for p in fit.paths:
+            _n_err_disp = nidp_scaled_error(p.n_err, _sf_main)
             print(f"       {p.label:<10} {ntag}={p.degeneracy:.2f}"
-                  f"±{p.n_err:.2f}" if p.n_err is not None else
+                  f"±{_n_err_disp:.2f}" if _n_err_disp is not None else
                   f"       {p.label:<10} {ntag}={p.degeneracy:.2f}", end="")
             print(f"  R={p.r:.3f} Å  σ²={p.sigma2:.4f}"
                   + (f"  C3={p.c3:+.2e} Å³" if p.c3 is not None else "")

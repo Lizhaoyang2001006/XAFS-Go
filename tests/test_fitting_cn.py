@@ -821,7 +821,7 @@ class FittingCNTests(Fixtures):
         self.assertLess(artemis.correlated_debye_sigma2.last_details[
             "correlation_factor"], 1.0)
         self.assertEqual(artemis.correlated_debye_sigma2.last_details[
-            "k_debye_source"], "conservative_default_0.35A^-1")
+            "k_debye_source"], "wigner_seitz_default_1.65A^-1")
 
         t_plateau_a = artemis.correlated_debye_sigma2(
             1e-6, reff=2.0, **kw)
@@ -833,11 +833,14 @@ class FittingCNTests(Fixtures):
             1e-6, reff=2.0, sigma2_static=static, **kw)
         self.assertAlmostEqual(with_static - static, t_plateau_a, places=10)
 
-        einstein = artemis.einstein_sigma2(1000.0, 400.0, 12.436)
+        # Sevillano-Meuth-Rehr high-T asymptote: 3D Debye uncorrelated MSRD equals
+        # 1D Einstein MSRD at Theta_E = Theta_D / sqrt(3).
+        einstein_equiv = artemis.einstein_sigma2(
+            1000.0, 400.0 / np.sqrt(3.0), 12.436)
         far_1000 = artemis.correlated_debye_sigma2(1000.0, reff=4.0, **kw)
-        ratio = far_1000 / einstein
-        self.assertGreaterEqual(ratio, 0.5)
-        self.assertLessEqual(ratio, 2.0)
+        ratio = far_1000 / einstein_equiv
+        self.assertGreaterEqual(ratio, 0.7)
+        self.assertLessEqual(ratio, 1.05)
         self.assertGreater(far_1000, near_300)
 
         for bad in (
@@ -1083,10 +1086,13 @@ class FittingCNTests(Fixtures):
             for T in (80.0, 350.0):
                 plist, s2s = [], []
                 for f in (near, far):
-                    reff = float(artemis.load_feff_path(f).reff)
+                    p_tmp = artemis.load_feff_path(f)
+                    reff = float(p_tmp.reff)
+                    rnorm_b = getattr(
+                        getattr(p_tmp, "_feffdat", None), "rnorman", None)
                     s2 = artemis.correlated_debye_sigma2(
                         T, true_theta, reff, 55.845, 15.999,
-                        sigma2_static=true_static)
+                        sigma2_static=true_static, rnorman_bohr=rnorm_b)
                     s2s.append(s2)
                     p = feffpath(str(f), s02=s02, sigma2=s2,
                                  e0=0.0, deltar=0.0)
@@ -2082,8 +2088,14 @@ class FittingCNTests(Fixtures):
         self.assertFalse(q)
         self.assertTrue(any("sigma^2" in x for x in r))
 
+        # Under IFEFFIT N_idp scaling, N_err=1.5 on N=7.6 (19.7% relative error) passes;
+        # N_err=4.5 exceeds the extreme-divergence cap (4.0) and fails.
         q, r = xafs_fit._conditional_fit_qualified(
             good_fit, [dict(good_paths[0], N_err=1.5)], [0])
+        self.assertTrue(q, r)
+
+        q, r = xafs_fit._conditional_fit_qualified(
+            good_fit, [dict(good_paths[0], N_err=4.5)], [0])
         self.assertFalse(q)
         self.assertTrue(any("N formal uncertainty" in x for x in r))
 
@@ -3212,3 +3224,157 @@ class FittingCNTests(Fixtures):
                 self.assertFalse(gated["cn_reliable"])
                 self.assertNotIn("ALL_WEIGHTED",
                                  [r.get("absorber_site") for r in gated["rows"]])
+
+    def test_probe_p01_nidp_error_scaling_single_vs_multikw_and_gates(self):
+        """[P0-1] Verify single-kw and multi-kw IFEFFIT N_idp-scaled errors match order of magnitude, gates use scaled errors, and exported tables agree."""
+        import copy
+        import csv
+        from unittest import mock
+        import calibrate_s02
+
+        motif = [m for m in structure_lib.load_library("Fe")
+                 if m.id == "lepidocrocite"][0]
+        plan = xafs_fit.select_shell_paths(
+            motif, edge="K", rmin=1.38, rmax=3.50, kmin=3.0, kmax=12.0)
+        fit_1 = artemis.fit_r_space(
+            self.lep.chi_k, self.lep.ft, plan["files"],
+            rmin=1.38, rmax=3.50, kmin=3.0, kmax=12.0, kweight=2,
+            s02=0.803, vary_n=True, vary_delta_e0=True,
+            path_degen=plan["degens"], path_labels=plan["labels"])
+        fit_3 = artemis.fit_r_space(
+            self.lep.chi_k, self.lep.ft, plan["files"],
+            rmin=1.38, rmax=3.50, kmin=3.0, kmax=12.0, kweight=(1, 2, 3),
+            s02=0.803, vary_n=True, vary_delta_e0=True,
+            path_degen=plan["degens"], path_labels=plan["labels"])
+        self.assertGreater(fit_1.nidp_scale_factor, 1.0)
+        self.assertAlmostEqual(
+            fit_3.nidp_scale_factor, fit_1.nidp_scale_factor, places=9)
+        n_err_1 = artemis.nidp_scaled_error(fit_1.paths[0].n_err, fit_1.nidp_scale_factor)
+        n_err_3 = artemis.nidp_scaled_error(fit_3.paths[0].n_err, fit_3.nidp_scale_factor)
+        ratio = n_err_3 / n_err_1
+        self.assertGreaterEqual(ratio, 0.4)
+        self.assertLessEqual(ratio, 2.5)
+
+        # Verify S02_ERR_MAX=0.12 boundary in certificate_qualifies.
+        self.assertEqual(calibrate_s02.S02_ERR_MAX, 0.12)
+        ledger = json.loads((ROOT / "data" / "real_cn_validation.json").read_text(encoding="utf-8"))
+        base_cert = ledger["cases"][0]["calibration"]
+        cert_ok = copy.deepcopy(base_cert)
+        for r in cert_ok["runs"]:
+            r["s02_err"] = 0.09
+        cert_ok["s02_err"] = 0.09
+        self.assertTrue(calibrate_s02.certificate_qualifies(cert_ok)[0])
+        cert_bad = copy.deepcopy(base_cert)
+        for r in cert_bad["runs"]:
+            r["s02_err"] = 0.13
+        cert_bad["s02_err"] = 0.13
+        self.assertFalse(calibrate_s02.certificate_qualifies(cert_bad)[0])
+
+        # Verify motif_weights weight_err_bad uses nidp_scaled_error (0.05 * 4.0 = 0.20 > 0.15).
+        self.assertGreater(artemis.nidp_scaled_error(0.05, 4.0), 0.15)
+        fake_wfit = copy.deepcopy(self.lep_fit["fit"]["fit"])
+        fake_wfit.nidp_scale_factor = 4.0
+        fake_wfit.mixture_weights = [
+            {"group": "magnetite_tet", "weight": 0.5, "weight_err": 0.05},
+            {"group": "magnetite_oct", "weight": 0.5, "weight_err": 0.05},
+        ]
+        res_w = copy.deepcopy(self.lep)
+        with mock.patch.object(
+                xafs_fit.artemis, "fit_r_space", return_value=fake_wfit):
+            wout = xafs_fit.fit_identified(
+                res_w, absorber_symbol="Fe", motif_id="magnetite_mixed",
+                fit_weights=True, verbose=False)
+        self.assertTrue(wout["flags"]["weight_err_bad"])
+        self.assertFalse(wout["weights_reliable"])
+        self.assertAlmostEqual(wout["mixture_weights"][0]["weight_err"], 0.20, places=9)
+        self.assertAlmostEqual(wout["mixture_weights"][0]["weight_err_grid"], 0.05, places=9)
+
+        # Verify exported _fit_table.csv, _indicators.csv, _fit.csv, _fit.json agree on scaled errors.
+        import run_xafs
+        fout = self.lep_fit["fit"]
+        fit_obj = fout["fit"]
+        sf = fit_obj.nidp_scale_factor
+        exp_n_err = artemis.nidp_scaled_error(fit_obj.paths[0].n_err, sf)
+        exp_r_err = artemis.nidp_scaled_error(fit_obj.paths[0].delta_r_err, sf)
+        exp_e0_err = artemis.nidp_scaled_error(fit_obj.delta_e0_err, sf)
+        exp_s2_err = artemis.nidp_scaled_error(fit_obj.paths[0].sigma2_err, sf)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            rows = xafs_report.fit_rows_from_output("lep", fout, gate_diagnostic=False)
+            ft_csv = xafs_report.export_fit_table(rows, out, "lep").read_text(encoding="utf-8-sig")
+            self.assertIn(f"{fit_obj.paths[0].degeneracy:.1f}±{exp_n_err:.1f}", ft_csv)
+            self.assertIn(f"{fit_obj.paths[0].r:.3f}±{exp_r_err:.3f}", ft_csv)
+            self.assertIn(f"{fit_obj.delta_e0:+.1f}±{exp_e0_err:.1f}", ft_csv)
+
+            xafs_report.export_indicators_single(
+                {"chi_k": self.lep.chi_k, "norm": self.lep.norm,
+                 "e0": self.lep.e0["e0_sample"], "rbkg": self.lep.rbkg,
+                 "wt": self.lep.wt, "r1": float(self.lep.ft.r[int(np.argmax(self.lep.ft.magnitude))]),
+                 "ft": self.lep.ft, "result": self.lep},
+                fout, out, "lep", "lep", "Fe K-edge", 0.803,
+                [(s["label"], 1.0, 2.2) for s in fout["shells"]])
+            ind_txt = (out / "lep_indicators.csv").read_text(encoding="utf-8-sig")
+            self.assertIn(f"{fit_obj.delta_e0:+.2f}±{exp_e0_err:.2f}", ind_txt)
+            self.assertIn(f"{fit_obj.paths[0].sigma2:.4f}±{exp_s2_err:.4f}", ind_txt)
+
+            run_xafs._fit_outputs(fout, out, "lep")
+            fit_json = json.loads((out / "lep_fit.json").read_text(encoding="utf-8"))
+            self.assertEqual(fit_json["fit"]["error_convention"], "ifeffit_nidp_scaled")
+            self.assertAlmostEqual(fit_json["fit"]["paths"][0]["N_err"], exp_n_err, places=10)
+            self.assertAlmostEqual(fit_json["fit"]["paths"][0]["R_err"], exp_r_err, places=10)
+            self.assertAlmostEqual(fit_json["fit"]["paths"][0]["sigma2_err"], exp_s2_err, places=10)
+            self.assertAlmostEqual(fit_json["fit"]["delta_e0_err"], exp_e0_err, places=10)
+            with (out / "lep_fit.csv").open(encoding="utf-8-sig", newline="") as fh:
+                frows = list(csv.DictReader(fh))
+            self.assertAlmostEqual(float(frows[0]["N_err"]), exp_n_err, delta=1e-4)
+            self.assertAlmostEqual(float(frows[0]["R_err"]), exp_r_err, delta=1e-5)
+            self.assertAlmostEqual(float(frows[0]["sigma2_err"]), exp_s2_err, delta=1e-5)
+
+    def test_probe_p25_multispace_multikw_aic_bic_and_ftest_consistency(self):
+        """[P2-5] AIC/BIC scale with N_idp and nested 1- vs 2-shell chi_square/shell_f_test stay consistent in multi-kw R, q, and WT spaces."""
+        from larch.xafs import feffpath
+
+        motif = [m for m in structure_lib.load_library("Fe")
+                 if m.id == "lepidocrocite"][0]
+        cache = structure_lib.ensure_feff(motif, edge="K")
+        f_o = cache / "feff0002.dat"
+        f_fe = cache / "feff0003.dat"
+        k = np.arange(2.0, 14.0, 0.04)
+        p1 = feffpath(str(f_o), s02=0.803, sigma2=0.004, e0=1.0, deltar=0.0)
+        p1.degen = 6.0
+        p1._calc_chi()
+        p2 = feffpath(str(f_fe), s02=0.803, sigma2=0.006, e0=1.0, deltar=0.0)
+        p2.degen = 6.0
+        p2._calc_chi()
+        rng = np.random.default_rng(13)
+        chi = artemis.exafs_model_k([p1, p2], k) + rng.normal(0.0, 5e-4, size=k.size)
+        ck = ChiK(k=k, chi=chi, background=np.zeros_like(k),
+                  mu_norm=np.ones_like(k), rbkg=1.0)
+        ft = athena.ft_to_r_space(k, chi, None, 3.0, 12.0, 2, 1.0)
+
+        for space, kw in (("r", (1, 2, 3)), ("q", 2), ("wt", 2)):
+            with self.subTest(fit_space=space, kweight=kw):
+                fit_s = artemis.fit_r_space(
+                    ck, ft, [f_o], 1.2, 3.5, kmin=3.0, kmax=12.0,
+                    kweight=kw, s02=0.803, vary_n=True, vary_delta_e0=True,
+                    path_degen=[6.0], path_labels=["Fe-O"], fit_space=space)
+                fit_c = artemis.fit_r_space(
+                    ck, ft, [f_o, f_fe], 1.2, 3.5, kmin=3.0, kmax=12.0,
+                    kweight=kw, s02=0.803, vary_n=True, vary_delta_e0=True,
+                    path_degen=[6.0, 6.0], path_labels=["Fe-O", "Fe-Fe"],
+                    fit_space=space)
+                for fit_obj in (fit_s, fit_c):
+                    self.assertTrue(np.isfinite(fit_obj.aic))
+                    self.assertTrue(np.isfinite(fit_obj.bic))
+                    self.assertAlmostEqual(
+                        fit_obj.bic - fit_obj.aic,
+                        fit_obj.n_variables * (math.log(max(fit_obj.n_independent, 1.0)) - 2.0),
+                        places=8)
+                self.assertIsNotNone(fit_s.chi_square)
+                self.assertIsNotNone(fit_c.chi_square)
+                self.assertLess(fit_c.chi_square, fit_s.chi_square)
+                ftest = artemis.shell_f_test(fit_s, fit_c)
+                self.assertTrue(ftest["valid"], ftest.get("note"))
+                self.assertEqual(ftest["method"], "chi_square")
+                self.assertTrue(ftest["significant"], ftest)
+                self.assertGreaterEqual(ftest["confidence"], 0.95)

@@ -241,20 +241,41 @@ def bond_valence_sum(paths, r0_table=None, b: float = 0.37,
     return float(total)
 
 
+def nidp_scaled_error(err, scale_factor):
+    """[Implements: EQ-04] Convert a grid-normalized formal error into the IFEFFIT/Larch/Artemis convention.
+
+    Covariances from the oversampled R-grid are normalized by ``N_grid - N_var``; IFEFFIT normalizes
+    by ``N_idp - N_var``. Multiplying by ``nidp_scale_factor = sqrt((N_grid - N_var) / (N_idp - N_var))``
+    (never below 1) yields the standard error used by all uncertainty gates.
+    """
+    if err is None:
+        return None
+    try:
+        sf = float(scale_factor) if scale_factor is not None else 1.0
+    except (TypeError, ValueError):
+        sf = 1.0
+    if not np.isfinite(sf):
+        sf = 1.0
+    return float(err) * max(sf, 1.0)
+
+
 def correlated_debye_sigma2(temperature_K: float, theta_d: float, reff: float,
                             mass_absorber: float, mass_scatterer: float,
                             k_debye: float | None = None,
-                            sigma2_static: float = 0.0) -> float:
-    """B11-2: Compute mean-square relative displacement σ²(T, R) using the correlated Debye model.
+                            sigma2_static: float = 0.0,
+                            *,
+                            rnorman_bohr: float | None = None) -> float:
+    """B11-2: Compute mean-square relative displacement σ²(T, R) using the Beni-Platzman / Rehr-Zabinsky (FEFF6) correlated Debye model.
 
     Uncorrelated Debye term:
-        σ²_un = (3ħ² / (2 μ k_B Θ_D)) · [1/4 + (T/Θ_D)² ∫₀^{Θ_D/T} x / (e^x - 1) dx]
+        σ²_un = (3ħ² / (2 μ k_B Θ_D)) · ∫₀¹ u · coth(Θ_D u / (2 T)) du
 
-    Correlation factor:
-        C(R) = 1 - sin(2·k_D·R) / (2·k_D·R)
-        σ²   = σ²_static + C(R) · σ²_un
+    Wavevector-integrated pair correlation (matching FEFF6 ``sigms.f``):
+        γ_m = 2 sqrt(m₁ m₂) / (m₁ + m₂)
+        σ²_th = (3ħ² / (2 μ k_B Θ_D)) · ∫₀¹ u · coth(Θ_D u / (2 T)) · [1 - γ_m sin(k_D R u) / (k_D R u)] du
+        C(R) = σ²_th / σ²_un,   σ² = σ²_static + σ²_th
 
-    For short R, C -> 0 suppresses σ² via correlated motion; at large R, C -> 1 recovers the uncorrelated value. If ``k_debye`` is omitted, it is estimated from nearest-neighbor density as ``k_D ≈ (36π / R³)^{1/3}`` and recorded in ``k_debye_source`` (see ``last_details``).
+    When ``k_debye`` is omitted, uses the FEFF Wigner-Seitz Norman sphere radius ``rnorman_bohr`` (``k_D = (9π/2)^(1/3) / (rnorman_bohr * a₀)``) when available, falling back to the condensed-matter Wigner-Seitz default ``k_D = 1.65 Å⁻¹`` (``r_WS ≈ 1.465 Å``).
     """
     from scipy.integrate import quad
 
@@ -276,35 +297,53 @@ def correlated_debye_sigma2(temperature_K: float, theta_d: float, reff: float,
     if not np.isfinite(static) or static < 0:
         raise XAFSConfigError("DEBYE", f"sigma2_static={sigma2_static!r} cannot be negative")
     mu = m1 * m2 / (m1 + m2)
+    gamma_m = 2.0 * float(np.sqrt(m1 * m2)) / (m1 + m2)
 
-    upper = theta / T
-    integral, _ = quad(lambda x: x / np.expm1(x) if x > 0 else 1.0,
-                       0.0, upper, limit=200)
-    bracket = 0.25 + (T / theta) ** 2 * float(integral)
-    sigma2_un = (3.0 * HBAR2_OVER_2KB / (mu * theta)) * bracket
-
-    if k_debye is None:
-
-
-
-
-        kd = 0.35
-        source = "conservative_default_0.35A^-1"
-    else:
+    if k_debye is not None:
         kd = float(k_debye)
         source = "user"
         if not np.isfinite(kd) or kd <= 0:
             raise XAFSConfigError("DEBYE", f"k_D={k_debye!r} must be > 0 A^-1")
-    x = 2.0 * kd * r
-    corr = 1.0 - (np.sin(x) / x if abs(x) > 1e-12 else 1.0)
-    sigma2 = static + corr * sigma2_un
+    elif rnorman_bohr is not None and np.isfinite(float(rnorman_bohr)) and float(rnorman_bohr) > 0:
+        bohr_a = 0.529177210903
+        r_ws = float(rnorman_bohr) * bohr_a
+        kd = float(((9.0 * np.pi / 2.0) ** (1.0 / 3.0)) / r_ws)
+        source = "feff_rnorman"
+    else:
+        kd = 1.65
+        source = "wigner_seitz_default_1.65A^-1"
+
+    x_d = theta / T
+
+    def _coth_half_u(u: float) -> float:
+        if u <= 1e-12:
+            return 2.0 / x_d if x_d > 0 else 0.0
+        xu = x_d * u
+        coth_val = 1.0 + (2.0 / float(np.expm1(xu)) if xu < 500.0 else 0.0)
+        return u * coth_val
+
+    def _cor_integrand(u: float) -> float:
+        if u <= 1e-12:
+            return 0.0
+        kr = kd * r * u
+        sinc = float(np.sin(kr) / kr) if abs(kr) > 1e-12 else 1.0
+        return _coth_half_u(u) * (1.0 - gamma_m * sinc)
+
+    int_un, _ = quad(_coth_half_u, 0.0, 1.0, limit=200)
+    int_cor, _ = quad(_cor_integrand, 0.0, 1.0, limit=200)
+    pref = 3.0 * HBAR2_OVER_2KB / (mu * theta)
+    sigma2_un = pref * float(int_un)
+    sigma2_th = pref * float(int_cor)
+    corr = (sigma2_th / sigma2_un) if sigma2_un > 0 else 0.0
+    sigma2 = static + sigma2_th
     correlated_debye_sigma2.last_details = {
         "reduced_mass_amu": float(mu),
+        "mass_correlation_factor": float(gamma_m),
         "sigma2_un_correlated": float(sigma2_un),
         "correlation_factor": float(corr),
         "k_debye": float(kd),
         "k_debye_source": source,
-        "integral": float(integral),
+        "integral": float(int_cor),
     }
     return float(sigma2)
 

@@ -59,6 +59,7 @@ from artemis_stats import (
     _path_n_r,
     bond_valence_sum,
     correlated_debye_sigma2,
+    nidp_scaled_error,
     sac_cluster_sites,
     diatomic_m1m2_sites,
     reconstruct_pair_distribution,

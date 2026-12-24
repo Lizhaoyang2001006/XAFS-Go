@@ -174,6 +174,185 @@ class AnalyticalProbeTests(unittest.TestCase):
         r_peak = float(ft.r[int(np.argmax(ft.magnitude))])
         self.assertLess(abs(r_peak - r_true), 0.02)
 
+    def test_probe_p02_pca_uncentered_ind_and_spoil_rep(self):
+        """[P0-2] Uncentered Malinowski PCA preserves rank K for closure mixtures, exact IND, and scale-invariant SPOIL=RET/REP."""
+        import xafs_lcf
+
+        x = np.linspace(0.0, 10.0, 200)
+        e1 = np.exp(-0.5 * ((x - 2.0) / 0.4) ** 2)
+        e2 = np.exp(-0.5 * ((x - 5.0) / 0.5) ** 2)
+        e3 = np.exp(-0.5 * ((x - 8.0) / 0.45) ** 2)
+        truth = np.vstack([e1, e2, e3])
+        weights = np.array([
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.6, 0.3, 0.1],
+            [0.2, 0.6, 0.2],
+            [0.1, 0.3, 0.6],
+            [0.5, 0.25, 0.25],
+            [0.25, 0.5, 0.25],
+            [0.25, 0.25, 0.5],
+            [0.4, 0.4, 0.2],
+        ])
+        rng = np.random.default_rng(7)
+        specs = [(f"m{i}", x, weights[i] @ truth + rng.normal(0.0, 1e-3, x.size))
+                 for i in range(weights.shape[0])]
+        pca = xafs_lcf.run_pca(specs, 0.0, 10.0)
+        self.assertIs(pca["centered"], False)
+        self.assertEqual(pca["n_components_ind"], 3)
+        self.assertEqual(pca["n_components"], 3)
+        evals = np.asarray(pca["eigenvalues"], dtype=float)
+        n_e, n_s = pca["n_energy"], pca["n_samples"]
+        expected_ind = [
+            math.sqrt(float(np.sum(evals[k:])) / (n_e * (n_s - k))) / ((n_s - k) ** 2)
+            for k in range(1, min(n_s, n_e))
+        ]
+        self.assertEqual(len(pca["ind"]), len(expected_ind))
+        for got_i, exp_i in zip(pca["ind"], expected_ind):
+            self.assertAlmostEqual(got_i, exp_i, places=10)
+
+        out_cand = np.exp(-0.5 * ((x - 3.6) / 0.25) ** 2)
+        tt = xafs_lcf.target_transform(
+            pca, [("e1", x, e1), ("e1_x10", x, 10.0 * e1), ("out", x, out_cand)],
+            n_components=3)
+        self.assertEqual(tt["e1"]["rating"], "good")
+        U3 = np.asarray(pca["components"], dtype=float)[:, :3]
+        s3 = np.asarray(pca["singular_values"], dtype=float)[:3]
+        re_3 = math.sqrt(float(np.sum(evals[3:])) / (n_e * (n_s - 3)))
+        expected_rep = re_3 * float(np.linalg.norm((U3.T @ e1) / s3))
+        self.assertAlmostEqual(tt["e1"]["rep"], expected_rep, places=12)
+        # Verify REP is prediction error (not reconstruction RMS).
+        recon_rms = float(np.sqrt(np.mean((U3 @ (U3.T @ e1)) ** 2)))
+        self.assertLess(tt["e1"]["rep"], 0.1 * recon_rms)
+        # SPOIL is invariant to candidate amplitude scaling.
+        self.assertAlmostEqual(tt["e1"]["spoils"], tt["e1_x10"]["spoils"], places=10)
+        self.assertGreater(tt["out"]["spoils"], 6.0)
+        self.assertEqual(tt["out"]["rating"], "unacceptable")
+
+    def test_probe_p14_conditional_cn_split_first_shell_consistency(self):
+        """[P1-4] Rayleigh-split first-shell subshells are both identified as first_shell, re-rooted acyclically, summed in N/N0, and exported consistently."""
+        import fit_multisite_cn
+        from absorber import get_absorber
+        from structure_model import StructureModel
+
+        plan = {
+            "shells": [
+                {"label": "Fe-O@1.90", "scatterer": "O", "reff": 1.90, "degen": 2.0, "n_members": 1},
+                {"label": "Fe-O@2.06", "scatterer": "O", "reff": 2.06, "degen": 4.0, "n_members": 1},
+                {"label": "Fe-Fe@3.05", "scatterer": "Fe", "reff": 3.05, "degen": 6.0, "n_members": 1},
+            ],
+            "rmin": 1.1, "rmax": 3.4,
+        }
+        n0_mapping = {
+            "n0_per_path": [2.0, 4.0, 6.0],
+            "path_links": [{"target": 1, "source": 0, "degen_ratio": 2.0,
+                            "share_deltar": False, "share_sigma2": False}],
+        }
+        args = fit_conditional_cn.build_conditional_fit_args(plan, n0_mapping)
+        self.assertEqual(args["first_shell_idxs"], [0, 1])
+        self.assertEqual(args["ref_idx"], 1)
+        self.assertAlmostEqual(args["n0_total"], 6.0, places=6)
+        self.assertEqual(args["fit_args"]["vary_n"], [1])
+        self.assertEqual(len(args["fit_args"]["path_links"]), 1)
+        rewired = args["fit_args"]["path_links"][0]
+        self.assertEqual((rewired["target"], rewired["source"]), (0, 1))
+        self.assertAlmostEqual(rewired["degen_ratio"], 0.5, places=6)
+
+        ratio_res = fit_conditional_cn.compute_n_ratio(
+            {"paths": [SimpleNamespace(degen=1.8), SimpleNamespace(degen=3.6), SimpleNamespace(degen=6.0)],
+             "shells": plan["shells"]},
+            n0_mapping,
+        )
+        self.assertAlmostEqual(ratio_res["n_fit_total"], 5.4, places=6)
+        self.assertAlmostEqual(ratio_res["n0_total"], 6.0, places=6)
+        self.assertAlmostEqual(ratio_res["n_ratio"], 0.9, places=6)
+        self.assertEqual(ratio_res["n_status"], "ok")
+
+        model = StructureModel(
+            model_id="COD:9999999", absorber="Fe", absorber_site="Fe1",
+            model_level="crystal_cif", source_type="database_cif",
+            source_ref="COD:9999999", source_cif="dummy.cif",
+            source_cif_sha256="0" * 64,
+            cell={"a": 4.0, "b": 4.0, "c": 4.0, "alpha": 90, "beta": 90, "gamma": 90},
+            spacegroup="P1", provenance_status="verified_source_cif",
+        )
+        cond_fit = {"r_factor": 0.02, "delta_e0": 0.5, "n_variables": 7,
+                    "n_independent": 12.0, "overfit": False}
+        cond_paths = [
+            {"label": "Fe-O@1.90", "reff": 1.90, "N": 1.8, "N_err": 0.3, "delta_r": 0.01, "sigma2": 0.005},
+            {"label": "Fe-O@2.06", "reff": 2.06, "N": 3.6, "N_err": 0.6, "delta_r": 0.01, "sigma2": 0.005},
+            {"label": "Fe-Fe@3.05", "reff": 3.05, "N": 6.0, "N_err": None, "delta_r": -0.01, "sigma2": 0.006},
+        ]
+        conditional = {
+            "n_ratio": 0.9, "n_fit_total": 5.4, "n0_total": 6.0, "n_status": "ok",
+            "ref_idx": 1, "first_shell_idxs": [0, 1],
+            "kmin": 3.0, "kmax": 12.0, "kweight": 2,
+            "fixed_n_fit": dict(cond_fit, n_variables=6),
+            "conditional_n_fit": cond_fit,
+            "fixed_n_paths": [dict(p, N_err=None) for p in cond_paths],
+            "conditional_n_paths": cond_paths,
+            "hamilton_f_test": {"valid": True, "significant": False, "p_value": 0.6},
+            "consistency_passed": True,
+        }
+        block = fit_conditional_cn.build_formal_cn_block(
+            conditional_cn=conditional, plan=plan, n0_mapping=n0_mapping,
+            structure_model=model, absorber=get_absorber("Fe"),
+            s02_source="absorber.py", data_sha256="a" * 64)
+        self.assertEqual(block["status"], "ok")
+        r0, r1, r2 = block["rows"]
+        for r in (r0, r1):
+            self.assertEqual(r["shell_group"], "first_shell")
+            self.assertEqual(r["n_status"], "fitted")
+            self.assertAlmostEqual(r["n_ratio"], 0.9, places=6)
+            self.assertNotEqual(r["n_err_formal"], "")
+        self.assertEqual(r2["shell_group"], "higher_shell")
+        self.assertEqual(r2["n_status"], "fixed")
+        self.assertEqual(r2["n_ratio"], 1.0)
+        self.assertEqual(r2["n_err_formal"], "")
+
+        # Verify multi-site helper reuses the exact same split-shell logic.
+        self.assertIs(fit_multisite_cn._resolve_first_shell_idxs,
+                      fit_conditional_cn._resolve_first_shell_idxs)
+        self.assertIs(fit_multisite_cn._rewire_first_shell_links,
+                      fit_conditional_cn._rewire_first_shell_links)
+
+    def test_probe_p26_correlated_debye_default_k_and_rnorman(self):
+        """[P2-6] Correlated Debye defaults to Wigner-Seitz k_D=1.65 Å⁻¹ (never 0.35), uses rnorman_bohr when provided, and matches docstring quad integral."""
+        from scipy.integrate import quad
+
+        kw = dict(temperature_K=300.0, theta_d=400.0, reff=2.0,
+                  mass_absorber=55.845, mass_scatterer=15.999)
+        artemis_stats.correlated_debye_sigma2(**kw)
+        det_def = artemis_stats.correlated_debye_sigma2.last_details
+        self.assertAlmostEqual(det_def["k_debye"], 1.65, places=12)
+        self.assertEqual(det_def["k_debye_source"], "wigner_seitz_default_1.65A^-1")
+        self.assertNotAlmostEqual(det_def["k_debye"], 0.35, places=6)
+
+        rn_bohr = 2.3135
+        s2_rn = artemis_stats.correlated_debye_sigma2(rnorman_bohr=rn_bohr, **kw)
+        det_rn = artemis_stats.correlated_debye_sigma2.last_details
+        expected_kd = ((9.0 * math.pi / 2.0) ** (1.0 / 3.0)) / (rn_bohr * 0.529177210903)
+        self.assertAlmostEqual(det_rn["k_debye"], expected_kd, places=12)
+        self.assertEqual(det_rn["k_debye_source"], "feff_rnorman")
+
+        # Direct verification against docstring formula for both heteronuclear and homonuclear pairs.
+        for m1, m2, kd, r in ((55.845, 15.999, expected_kd, 2.0), (55.845, 55.845, 1.65, 2.48)):
+            got = artemis_stats.correlated_debye_sigma2(
+                300.0, 400.0, r, m1, m2, k_debye=kd, sigma2_static=0.001)
+            mu = m1 * m2 / (m1 + m2)
+            gamma_m = 2.0 * math.sqrt(m1 * m2) / (m1 + m2)
+            xd = 400.0 / 300.0
+            def _integrand(u):
+                if u <= 1e-12:
+                    return 0.0
+                coth_v = 1.0 + 2.0 / math.expm1(xd * u)
+                kr = kd * r * u
+                return u * coth_v * (1.0 - gamma_m * math.sin(kr) / kr)
+            int_val, _ = quad(_integrand, 0.0, 1.0, limit=200)
+            exp = 0.001 + (3.0 * artemis_stats.HBAR2_OVER_2KB / (mu * 400.0)) * int_val
+            self.assertAlmostEqual(got, exp, places=12)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

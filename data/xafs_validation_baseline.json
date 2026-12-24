@@ -21,6 +21,7 @@
   "e0_method": "derivative",
   "fit": "xafs_fit.run identify=True fit=True; default automatic shell selection",
   "csv": "xafs_report.fit_rows_from_output('lepidocrocite', fit_out); utf-8-sig decoded, universal newline LF, UTF-8 SHA256",
+  "error_convention": "ifeffit_nidp_scaled",
   "numeric_comparison": "exact float equality; never update baseline automatically"
  },
  "single_scan": {
@@ -43,7 +44,8 @@
     "sigma2": 0.006780018545979676
    }
   ],
-  "csv_sha256": "67690f912ef8d13b1c899888b6e58c372342aaed7686e288ab7887e181135c5f"
+  "csv_sha256": "d63071aae109ac6f496b7db424b354529abaffce8a9190d8159bc3c3ac6b2aa8",
+  "legacy_grid_csv_sha256": "67690f912ef8d13b1c899888b6e58c372342aaed7686e288ab7887e181135c5f"
  },
  "three_scan": {
   "scans": [
@@ -67,7 +69,8 @@
     "sigma2": 0.006736715308259129
    }
   ],
-  "csv_sha256": "906ff8c3e7d5fd645d8c0c4a89f9a9dba17ad3237dacbb1e9799a8b0d9d25cb6"
+  "csv_sha256": "186e7ad0696f88af5e09138524afcddcae3eff938b74493a85f9abd05982fd2d",
+  "legacy_grid_csv_sha256": "906ff8c3e7d5fd645d8c0c4a89f9a9dba17ad3237dacbb1e9799a8b0d9d25cb6"
  },
  "historical_review": {
   "approximate_only": {

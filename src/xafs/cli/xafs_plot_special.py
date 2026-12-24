@@ -733,8 +733,11 @@ def write_chi2_contour_diagnostics(res: PipelineResult, fit_out, outdir,
     x_name = "N" if pf0.n_err is not None else "deltar"
     y_name = "sigma2"
     x0 = (float(pf0.degeneracy) if x_name == "N" else float(pf0.delta_r))
-    x_err = pf0.n_err if x_name == "N" else pf0.delta_r_err
-    y0, y_err = float(pf0.sigma2), pf0.sigma2_err
+    _sf_c = getattr(fit, "nidp_scale_factor", None)
+    x_err = artemis.nidp_scaled_error(
+        pf0.n_err if x_name == "N" else pf0.delta_r_err, _sf_c)
+    y0 = float(pf0.sigma2)
+    y_err = artemis.nidp_scaled_error(pf0.sigma2_err, _sf_c)
     x_half = max(3.0 * float(x_err or 0.0), 0.20 * max(abs(x0), 1e-3))
     y_half = max(3.0 * float(y_err or 0.0), 0.20 * max(abs(y0), 1e-4))
     xv = np.linspace(max(0.0, x0 - x_half), x0 + x_half, int(n_grid))
@@ -1008,7 +1011,7 @@ def write_summary_csv(outdir: Path, stem: str, res: PipelineResult,
     if fit is not None:
         rows.extend([
             ["r_factor", f"{float(fit.r_factor):.5f}", "", "Full-spectrum fit R-factor (gate <=0.08)"],
-            ["delta_e0_eV", f"{float(fit.delta_e0):+.2f}±{float(fit.delta_e0_err):.2f}", "eV", "Global absorption-zero shift"],
+            ["delta_e0_eV", f"{float(fit.delta_e0):+.2f}±{artemis.nidp_scaled_error(fit.delta_e0_err, getattr(fit, 'nidp_scale_factor', None)):.2f}", "eV", "Global absorption-zero shift (IFEFFIT N_idp-scaled error)"],
             ["n_variables_vs_nidp", f"{fit.n_variables} / {fit.n_independent:.2f}", "", "Free variables / Stern independent points"],
             ["nidp_scale_factor", getattr(fit, "nidp_scale_factor", ""), "", "Oversampling error rescaling factor"],
         ])

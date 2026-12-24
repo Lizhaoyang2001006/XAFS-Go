@@ -47,7 +47,7 @@ import numpy as np
 import artemis
 import athena
 import structure_lib
-from artemis_stats import fit_result_numeric_ok
+from artemis_stats import fit_result_numeric_ok, nidp_scaled_error
 from absorber import get_absorber
 from xafs_core import XAFSConfigError, XAFSDataError, XAFSError
 
@@ -662,6 +662,12 @@ def _l1_first_shell_fit_full(res, absorber_symbol: str | None = None,
     n_err = (float(np.sqrt(sum((p.n_err or 0.0) ** 2 for p in fit.paths)))
              if any(p.n_err is not None for p in fit.paths) else None)
     p_main = max(fit.paths, key=lambda p: p.degeneracy)
+    _sf_l1 = getattr(fit, "nidp_scale_factor", None)
+    n_err_nidp = nidp_scaled_error(n_err, _sf_l1)
+    r_err_nidp = nidp_scaled_error(p_main.delta_r_err, _sf_l1)
+    s2_err_nidp = nidp_scaled_error(p_main.sigma2_err, _sf_l1)
+    e0_err_nidp = nidp_scaled_error(fit.delta_e0_err, _sf_l1)
+    c3_err_nidp = nidp_scaled_error(p_main.c3_err, _sf_l1)
     kw_list = (list(int(w) for w in kw_fit)
                if isinstance(kw_fit, (list, tuple)) else [int(kw_fit)])
     path_files_str = [str(f) for f in datfiles]
@@ -669,13 +675,20 @@ def _l1_first_shell_fit_full(res, absorber_symbol: str | None = None,
            "rmin": round(rmin_fit, 4), "rmax": round(rmax_fit, 4),
            "kweights": kw_list, "path_files": path_files_str,
            "N": round(n_total, 2),
-           "N_err": round(n_err, 2) if n_err is not None else None,
-           "R": round(p_main.r, 4), "R_err": round(p_main.delta_r_err, 4),
-           "sigma2": round(p_main.sigma2, 4), "rf": round(fit.r_factor, 4),
+           "N_err": round(n_err_nidp, 2) if n_err_nidp is not None else None,
+           "N_err_grid": round(n_err, 2) if n_err is not None else None,
+           "R": round(p_main.r, 4),
+           "R_err": round(r_err_nidp, 4) if r_err_nidp is not None else None,
+           "R_err_grid": round(p_main.delta_r_err, 4),
+           "sigma2": round(p_main.sigma2, 4),
+           "sigma2_err": (round(s2_err_nidp, 5)
+                          if s2_err_nidp is not None else None),
+           "rf": round(fit.r_factor, 4),
            "delta_e0": round(fit.delta_e0, 2),
+           "delta_e0_err": (round(e0_err_nidp, 2)
+                            if e0_err_nidp is not None else None),
            "c3": (None if p_main.c3 is None else float(p_main.c3)),
-           "c3_err": (None if p_main.c3_err is None
-                      else float(p_main.c3_err)),
+           "c3_err": (None if c3_err_nidp is None else float(c3_err_nidp)),
            "c3_at_bound": bool(any(p.c3_at_bound for p in fit.paths)),
            "c3_dropped_by_nidp": bool(c3_dropped_by_nidp),
            "n_paths": len(fit.paths), "n_independent": fit.n_independent,
@@ -694,9 +707,13 @@ def _l1_first_shell_fit_full(res, absorber_symbol: str | None = None,
            "rf_bad": bool(fit.r_factor > 0.08),
            "delta_e0_bad": bool(abs(fit.delta_e0) >= 15.0),
            "sigma2_at_bound": bool(any(p.sigma2_at_bound for p in fit.paths)),
+           "N_err_nidp": (None if n_err_nidp is None else round(n_err_nidp, 2)),
+           "nidp_scale_factor": _sf_l1,
+           "error_convention": "ifeffit_nidp_scaled",
            "n_err_bad": bool(any(
                p.n_err is not None
-               and (p.n_err > 1.0 or p.n_err > 0.5 * p.degeneracy)
+               and (nidp_scaled_error(p.n_err, _sf_l1) > 4.0
+                    or nidp_scaled_error(p.n_err, _sf_l1) > 0.5 * p.degeneracy)
                for p in fit.paths)),
            "warning": (f"Only the first shell is reliable; long-range structure unknown (L1 fallback, "
                        f"assumed {absorber.symbol}-{ligand} {geometry})")}

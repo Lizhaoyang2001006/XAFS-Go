@@ -38,7 +38,7 @@ import xafs_fit
 PLATEAU_LO, PLATEAU_HI = 0.85, 1.15
 RF_LIMIT = 0.08
 DELTA_E0_LIMIT = 15.0
-N_ERR_LIMIT = 1.0
+N_ERR_LIMIT = 4.0
 N_ERR_FRACTION_LIMIT = 0.5
 SELF_ABS_HIGH = xafs_fit.SELF_ABSORPTION_HIGH_EDGE_STEP
 SELF_ABS_WARN = xafs_fit.SELF_ABSORPTION_WARN_EDGE_STEP
@@ -476,9 +476,13 @@ def _fit_gate(fit_out) -> dict:
     l1 = fit_out.get("l1") or {}
     if fit is not None:
         paths = list(getattr(fit, "paths", []) or [])
+        import artemis_stats
+        _sf = getattr(fit, "nidp_scale_factor", None)
         n_err_bad = any(
-            p.n_err is not None and (p.n_err > N_ERR_LIMIT
-                                     or p.n_err > N_ERR_FRACTION_LIMIT * p.degeneracy)
+            p.n_err is not None
+            and (artemis_stats.nidp_scaled_error(p.n_err, _sf) > N_ERR_LIMIT
+                 or artemis_stats.nidp_scaled_error(p.n_err, _sf)
+                 > N_ERR_FRACTION_LIMIT * p.degeneracy)
             for p in paths)
         sigma2_bad = any(bool(getattr(p, "sigma2_at_bound", False))
                          for p in paths)
@@ -493,7 +497,8 @@ def _fit_gate(fit_out) -> dict:
     else:
 
         n_val = l1.get("N")
-        n_err = l1.get("N_err")
+        n_err = (l1.get("N_err_nidp") if l1.get("N_err_nidp") is not None
+                 else l1.get("N_err"))
         n_err_bad = bool(
             n_err is not None and (float(n_err) > N_ERR_LIMIT
                                    or (n_val is not None

@@ -225,22 +225,26 @@ def _style():
 
 # ================================================================
 
-def _fmt(p):
-    n = (f"{p.degeneracy:.1f}±{p.n_err:.1f}" if p.n_err is not None
+def _fmt(p, sf=None):
+    ne = artemis.nidp_scaled_error(p.n_err, sf)
+    re_val = artemis.nidp_scaled_error(p.delta_r_err, sf)
+    n = (f"{p.degeneracy:.1f}±{ne:.1f}" if ne is not None
          else f"{p.degeneracy:.0f}")
-    return n, f"{p.r:.3f}±{p.delta_r_err:.3f}"
+    return n, f"{p.r:.3f}±{re_val:.3f}"
 
 
 def fit_table_rows(fits) -> list:
     """Convert ``fits: [(sample_name, [shell_names...], FitResult), ...]`` into table body rows."""
     rows = []
     for sample, shells, fit in fits:
+        sf = getattr(fit, "nidp_scale_factor", None)
+        e0_err = artemis.nidp_scaled_error(fit.delta_e0_err, sf)
         for i, p in enumerate(fit.paths):
-            n, r = _fmt(p)
+            n, r = _fmt(p, sf)
             rows.append([
                 sample if i == 0 else "",
                 shells[i], n, r, f"{p.sigma2:.4f}",
-                f"{fit.delta_e0:+.1f}±{fit.delta_e0_err:.1f}" if i == 0 else "",
+                f"{fit.delta_e0:+.1f}±{e0_err:.1f}" if i == 0 else "",
                 f"{fit.r_factor:.4f}" if i == 0 else "",
                 "" if p.c3 is None else f"{p.c3:+.2e}",
             ])
@@ -274,8 +278,10 @@ def fit_rows_from_output(sample: str, fit_out: dict | None, *,
         return rows
     l1 = fit_out["l1"]
     n = f"{l1['N']:.1f}"
-    if l1.get("N_err") is not None:
-        n += f"±{l1['N_err']:.1f}"
+    l1_n_err = (l1.get("N_err_nidp") if l1.get("N_err_nidp") is not None
+                else l1.get("N_err"))
+    if l1_n_err is not None:
+        n += f"±{l1_n_err:.1f}"
     r = f"{l1['R']:.3f}"
     if l1.get("R_err") is not None:
         r += f"±{l1['R_err']:.3f}"
@@ -411,8 +417,10 @@ def export_indicators(st: dict, fit_l, fit_f, out: Path, stem: str,
         ("phase_correction", "not applied", "",
          "Uncorrected R is about 0.4-0.5 A shorter than the true bond length"),
         ("s02", f"{s02}", "", "Amplitude factor fixed from a standard"),
-        ("delta_e0", f"{fit_l.delta_e0:+.2f}±{fit_l.delta_e0_err:.2f}", "eV",
-         "Inner-potential correction (acceptance |Delta E0| < 15 eV)"),
+        ("delta_e0",
+         f"{fit_l.delta_e0:+.2f}±{artemis.nidp_scaled_error(fit_l.delta_e0_err, getattr(fit_l, 'nidp_scale_factor', None)):.2f}",
+         "eV",
+         "Inner-potential correction (acceptance |Delta E0| < 15 eV; IFEFFIT N_idp-scaled error)"),
         ("r_factor_primary", f"{fit_l.r_factor:.4f}", "",
          "Main-sample goodness of fit"),
         ("r_factor_calibration", f"{fit_f.r_factor:.4f}", "",
@@ -424,16 +432,23 @@ def export_indicators(st: dict, fit_l, fit_f, out: Path, stem: str,
          f"±{100 * xafs_fit.CN_SYSTEMATIC_BUDGET['relative_1sigma']:.0f}% (1σ)",
          "", xafs_fit.CN_SYSTEMATIC_BUDGET["note"]),
     ]
+    _sf_ind = getattr(fit_l, "nidp_scale_factor", None)
+    if _sf_ind is not None:
+        rows.append(("nidp_scale_factor", f"{float(_sf_ind):.4f}", "",
+                     "IFEFFIT N_idp formal-error scaling factor"))
     for label, k_p, r_p in shell_peaks:
         key = label.replace("–", "-").replace(" ", "_")
         rows.append((f"wt_{key}_peak", f"k={k_p:.1f}, R={r_p:.2f}",
                      "Å⁻¹, Å", f"Wavelet {label} strongest response position"))
     for i, p in enumerate(fit_l.paths):
         name = (shells[i][0] if i < len(shells) else p.label)
-        n, r = _fmt(p)
+        n, r = _fmt(p, _sf_ind)
+        _s2e = artemis.nidp_scaled_error(p.sigma2_err, _sf_ind)
+        _s2_txt = (f"{p.sigma2:.4f}±{_s2e:.4f} Å²"
+                   if _s2e is not None else f"{p.sigma2:.4f} Å²")
         rows.append((f"fit_{name}",
-                     f"N={n}, R={r} Å, σ²={p.sigma2:.4f} Å²", "",
-                     "Shell fit values (N is fitted coordination number)"))
+                     f"N={n}, R={r} Å, σ²={_s2_txt}", "",
+                     "Shell fit values (N is fitted coordination number; IFEFFIT N_idp-scaled errors)"))
     if fit_l.correlation is not None and fit_l.parameter_names:
         c = np.array(fit_l.correlation, dtype=float, copy=True)
         np.fill_diagonal(c, 0.0)
@@ -570,8 +585,24 @@ def fit_summary(fit_out: dict | None) -> dict:
     fit = fit_out.get("fit")
     if fit is not None:
         sf = getattr(fit, "nidp_scale_factor", None)
+
+        def _sc(val):
+            return artemis.nidp_scaled_error(val, sf)
+
+        def _sc_opt(val):
+            return None if (val is None or sf is None) else artemis.nidp_scaled_error(val, sf)
+
+        mix_w = ([{"group": w["group"], "weight": float(w["weight"]),
+                   "weight_err": _sc(w["weight_err"]),
+                   "weight_err_grid": float(w["weight_err"])}
+                  for w in fit.mixture_weights]
+                 if fit.mixture_weights else None)
         summary["fit"] = {
-            "delta_e0": fit.delta_e0, "delta_e0_err": fit.delta_e0_err,
+            "error_convention": "ifeffit_nidp_scaled",
+            "delta_e0": fit.delta_e0,
+            "delta_e0_err": _sc(fit.delta_e0_err),
+            "delta_e0_err_nidp": _sc_opt(fit.delta_e0_err),
+            "delta_e0_err_grid": fit.delta_e0_err,
             "r_factor": fit.r_factor, "n_independent": fit.n_independent,
             "n_variables": fit.n_variables, "overfit": fit.overfit,
             "optimizer_success": getattr(fit, "optimizer_success", None),
@@ -591,25 +622,32 @@ def fit_summary(fit_out: dict | None) -> dict:
             "chi_square": fit.chi_square,
             "reduced_chi_square": fit.reduced_chi_square,
             "lattice_strain": fit.lattice_strain,
-            "lattice_strain_err": fit.lattice_strain_err,
-            "mixture_weights": fit.mixture_weights,
+            "lattice_strain_err": _sc(fit.lattice_strain_err),
+            "mixture_weights": mix_w,
             "parameter_names": fit.parameter_names,
             "correlation": (np.round(fit.correlation, 5).tolist()
                             if fit.correlation is not None else None),
             "paths": [{"label": p.label,
                        "scatterer": str(getattr(p, "scatterer", "") or ""),
                        "reff": p.reff,
-                       "N": p.degeneracy, "N_err": p.n_err,
-                       "N_err_nidp": (None if (p.n_err is None or sf is None)
-                                      else float(p.n_err) * float(sf)),
-                       "R": p.r, "R_err": p.delta_r_err,
-                       "R_err_nidp": (None if (p.delta_r_err is None or sf is None)
-                                      else float(p.delta_r_err) * float(sf)),
-                       "sigma2": p.sigma2, "sigma2_err": p.sigma2_err,
+                       "N": p.degeneracy,
+                       "N_err": _sc(p.n_err),
+                       "N_err_nidp": _sc_opt(p.n_err),
+                       "N_err_grid": p.n_err,
+                       "R": p.r,
+                       "R_err": _sc(p.delta_r_err),
+                       "R_err_nidp": _sc_opt(p.delta_r_err),
+                       "R_err_grid": p.delta_r_err,
+                       "sigma2": p.sigma2,
+                       "sigma2_err": _sc(p.sigma2_err),
+                       "sigma2_err_nidp": _sc_opt(p.sigma2_err),
+                       "sigma2_err_grid": p.sigma2_err,
                        "sigma2_at_bound": p.sigma2_at_bound,
-                       "c3": p.c3, "c3_err": p.c3_err,
+                       "c3": p.c3,
+                       "c3_err": _sc(p.c3_err),
                        "c3_at_bound": p.c3_at_bound,
-                       "c4": p.c4, "c4_err": p.c4_err,
+                       "c4": p.c4,
+                       "c4_err": _sc(p.c4_err),
                        "c4_at_bound": p.c4_at_bound}
                       for p in fit.paths],
         }
@@ -712,10 +750,13 @@ def export_indicators_single(st: dict, fit_out: dict | None, out: Path,
         rows.append(("fit", "skipped", "", "S7 not run (--no-fit)"))
     elif fit_out.get("mode") in ("motif", "motif_weights"):
         fit = fit_out["fit"]
+        _sf = getattr(fit, "nidp_scale_factor", None)
         is_weights = fit_out.get("mode") == "motif_weights"
         rows.extend([
-            ("delta_e0", f"{fit.delta_e0:+.2f}±{fit.delta_e0_err:.2f}", "eV",
-             "Inner-potential correction (acceptance |Delta E0| < 15 eV)"),
+            ("delta_e0",
+             f"{fit.delta_e0:+.2f}±{artemis.nidp_scaled_error(fit.delta_e0_err, _sf):.2f}",
+             "eV",
+             "Inner-potential correction (acceptance |Delta E0| < 15 eV; IFEFFIT N_idp-scaled error)"),
             ("r_factor", f"{fit.r_factor:.4f}", "", "Goodness of fit"),
             ("fit_space", fit.fit_space, "",
              "Fit space (r/q/wt; R-factor is not comparable across spaces)"),
@@ -743,6 +784,10 @@ def export_indicators_single(st: dict, fit_out: dict | None, out: Path,
              else f"{fit.reduced_chi_square:.4g}", "",
              "chi2_nu = chi2 / max(N_idp - N_var, 1); interpret with epsilon_R"),
         ])
+        if _sf is not None:
+            rows.append(
+                ("nidp_scale_factor", f"{float(_sf):.4f}", "",
+                 "IFEFFIT N_idp formal-error scaling factor"))
         sft = fit_out.get("shell_f_test")
         if sft:
             conf = sft.get("confidence")
@@ -760,23 +805,29 @@ def export_indicators_single(st: dict, fit_out: dict | None, out: Path,
                      f"significant={bool(sft.get('significant'))}"))
         if is_weights:
             for w in (fit_out.get("mixture_weights") or []):
+                w_err_disp = (float(w["weight_err"]) if "weight_err_grid" in w
+                              else artemis.nidp_scaled_error(w["weight_err"], _sf))
                 rows.append(
                     (f"phase_fraction_{w['group']}",
-                     f"{w['weight']:.4f}±{w['weight_err']:.4f}", "",
-                     "Phase fractions (linear chi weights summing to 1; errors are formal)"))
+                     f"{w['weight']:.4f}±{w_err_disp:.4f}", "",
+                     "Phase fractions (linear chi weights summing to 1; IFEFFIT N_idp-scaled formal errors)"))
         for p in fit.paths:
-            n, r = _fmt(p)
+            n, r = _fmt(p, _sf)
+            _s2e = artemis.nidp_scaled_error(p.sigma2_err, _sf)
+            _s2_txt = (f"{p.sigma2:.4f}±{_s2e:.4f} Å²"
+                       if _s2e is not None else f"{p.sigma2:.4f} Å²")
             if is_weights:
                 rows.append((f"fit_{p.label}",
-                             f"N_eff={n}, R={r} Å, σ²={p.sigma2:.4f} Å²", "",
-                             "Shell effective degeneracy N_crystal*w (not coordination number)"))
+                             f"N_eff={n}, R={r} Å, σ²={_s2_txt}", "",
+                             "Shell effective degeneracy N_crystal*w (not coordination number; IFEFFIT N_idp-scaled errors)"))
             else:
+                _c3e = artemis.nidp_scaled_error(p.c3_err, _sf)
                 c3_txt = ("" if p.c3 is None else
-                          f", C3={p.c3:+.2e}±{(p.c3_err or 0.0):.1e} Å³")
+                          f", C3={p.c3:+.2e}±{(_c3e or 0.0):.1e} Å³")
                 rows.append((f"fit_{p.label}",
-                             f"N={n}, R={r} Å, σ²={p.sigma2:.4f} Å²"
+                             f"N={n}, R={r} Å, σ²={_s2_txt}"
                              + c3_txt, "",
-                             "Shell fit values (N is total shell coordination number)"
+                             "Shell fit values (N is total shell coordination number; IFEFFIT N_idp-scaled errors)"
                              + ("; C3 is the anharmonic third cumulant" if p.c3 is not None
                                 else "")))
         if fit.correlation is not None and fit.parameter_names:
@@ -793,6 +844,8 @@ def export_indicators_single(st: dict, fit_out: dict | None, out: Path,
                          "Strongest parameter correlation; above 0.9 error bars cannot be read independently"))
     else:
         l1 = fit_out["l1"]
+        l1_n_err = (l1.get("N_err_nidp") if l1.get("N_err_nidp") is not None
+                    else l1.get("N_err"))
         rows.extend([
             ("delta_e0", f"{l1['delta_e0']:+.2f}", "eV", "First-shell inner-potential correction"),
             ("r_factor", f"{l1['rf']:.4f}", "", "First-shell goodness of fit"),
@@ -800,11 +853,11 @@ def export_indicators_single(st: dict, fit_out: dict | None, out: Path,
              f"{l1.get('n_independent', float('nan')):.1f} vs "
              f"{l1.get('n_variables', 0)}", "", "Independent points vs variables"),
             (f"fit_{l1.get('ligand', 'X')}_first_shell",
-             f"N={l1['N']}±{l1['N_err']}, R={l1['R']}±{l1['R_err']} Å, "
+             f"N={l1['N']}±{l1_n_err}, R={l1['R']}±{l1['R_err']} Å, "
              f"σ²={l1['sigma2']:.4f} Å²"
              + ("" if l1.get("c3") is None else
                 f", C3={float(l1['c3']):+.2e} Å³"), "",
-             "L1 first-shell fit (long-range structure unknown)"),
+             "L1 first-shell fit (long-range structure unknown; IFEFFIT N_idp-scaled errors)"),
         ])
     if fit_out:
         c3_drop = (fit_out.get("flags") or {}).get(
@@ -1296,7 +1349,7 @@ def export_html_report(out: Path, stem: str, sample: str, edge_label: str,
 
 <footer>
 Automated XAFS pipeline report. Formal and systematic errors are shown separately: n_err is least-squares 
-formal error; also read the CN systematic-error budget and flags. For uncalibrated elements, missing self-absorption 
+formal error following the IFEFFIT N_idp-scaled convention; also read the CN systematic-error budget and flags. For uncalibrated elements, missing self-absorption 
 parameters, or failed gates, this report does not issue claimable CN/phase fractions.
 </footer>
 </main>
@@ -1361,11 +1414,13 @@ def demo_main():
                                 1.8, 3.1, kmin=KMIN, kmax=KMAX, s02=S02,
                                 vary_n=True)
     for name, fit in (("lepidocrocite", fit_l), ("Fe foil", fit_f)):
-        print(f"  {name}: ΔE0={fit.delta_e0:+.2f}±{fit.delta_e0_err:.2f} eV, "
+        _sf_d = getattr(fit, "nidp_scale_factor", None)
+        _e0e_d = artemis.nidp_scaled_error(fit.delta_e0_err, _sf_d)
+        print(f"  {name}: ΔE0={fit.delta_e0:+.2f}±{_e0e_d:.2f} eV, "
               f"Rf={fit.r_factor:.4f}, vars={fit.n_variables} "
               f"(< N_idp={fit.n_independent:.1f})")
         for p in fit.paths:
-            n, r = _fmt(p)
+            n, r = _fmt(p, _sf_d)
             print(f"    {p.label}: N={n}  R={r} Å  σ²={p.sigma2:.4f}")
 
     print("== Plotting and export ==")

@@ -426,18 +426,24 @@ class FitData:
     weights_claim_allowed: bool = False
 
 
-def _path_to_dict(p) -> dict:
+def _path_to_dict(p, sf=None) -> dict:
     """Convert a ``PathFit`` entry from ``FitResult.paths`` into a JSON-compatible dict."""
+    def _sc(val):
+        return artemis.nidp_scaled_error(val, sf)
+
     rec = {
         "label": p.label,
         "scatterer": str(getattr(p, "scatterer", "") or ""),
         "reff": p.reff,
         "N": p.degeneracy,
-        "N_err": p.n_err,
+        "N_err": _sc(p.n_err),
+        "N_err_grid": p.n_err,
         "R": p.r,
-        "R_err": p.delta_r_err,
+        "R_err": _sc(p.delta_r_err),
+        "R_err_grid": p.delta_r_err,
         "sigma2": p.sigma2,
-        "sigma2_err": p.sigma2_err,
+        "sigma2_err": _sc(p.sigma2_err),
+        "sigma2_err_grid": p.sigma2_err,
         "sigma2_at_bound": p.sigma2_at_bound,
     }
     if getattr(p, "c3", None) is not None:
@@ -470,9 +476,10 @@ def fit_result_to_json(
         raise ValueError(
             f"Insufficient path_files: {len(path_files)} < paths {len(fit.paths)}")
     notes = notes or {}
+    sf = getattr(fit, "nidp_scale_factor", None)
     paths = []
     for p in fit.paths:
-        rec = _path_to_dict(p)
+        rec = _path_to_dict(p, sf=sf)
         rec["path_file"] = str(path_files[len(paths)])
         if p.label in notes:
             rec["note"] = str(notes[p.label])
@@ -495,12 +502,15 @@ def fit_result_to_json(
         "mode": "paper",
         "status": "diagnostic" if diagnostic_only else "fit",
         "fit": {
+            "error_convention": "ifeffit_nidp_scaled",
+            "nidp_scale_factor": sf,
             "optimizer_success": getattr(fit, "optimizer_success", None),
             "optimizer_status": getattr(fit, "optimizer_status", None),
             "optimizer_message": str(getattr(fit, "optimizer_message", "") or ""),
             "optimizer_nfev": getattr(fit, "optimizer_nfev", None),
             "delta_e0": fit.delta_e0,
-            "delta_e0_err": fit.delta_e0_err,
+            "delta_e0_err": artemis.nidp_scaled_error(fit.delta_e0_err, sf),
+            "delta_e0_err_grid": fit.delta_e0_err,
             "r_factor": fit.r_factor,
             "n_independent": fit.n_independent,
             "n_variables": fit.n_variables,
@@ -691,13 +701,24 @@ def load_fit(
             and payload.get("diagnostic_only") is not True
             and not (payload.get("flags") or f.get("flags") or {}))
         diagnostic_only = not (formal_status and explicit_claim)
+    _is_nidp_scaled = (f.get("error_convention") == "ifeffit_nidp_scaled")
+    _loaded_paths = []
+    for r in paths:
+        rp = dict(r)
+        if not _is_nidp_scaled:
+            for _k in ("N_err", "R_err", "sigma2_err"):
+                if rp.get(f"{_k}_nidp") is not None:
+                    rp[_k] = rp[f"{_k}_nidp"]
+        _loaded_paths.append(rp)
+    _de0_err_raw = (f.get("delta_e0_err_nidp")
+                    if (not _is_nidp_scaled and f.get("delta_e0_err_nidp") is not None)
+                    else f.get("delta_e0_err"))
     return FitData(
-        paths=[dict(r) for r in paths],
+        paths=_loaded_paths,
         path_files=[str(_resolve_path_file(x, base)) for x in file_list],
         s02=float(s02),
         delta_e0=float(f.get("delta_e0", payload.get("delta_e0", 0.0))),
-        delta_e0_err=(None if f.get("delta_e0_err") is None
-                      else float(f["delta_e0_err"])),
+        delta_e0_err=(None if _de0_err_raw is None else float(_de0_err_raw)),
         r_factor=float(f.get("r_factor", payload.get("r_factor", float("nan")))),
         kmin=float(f.get("kmin", payload.get("kmin", 3.0))),
         kmax=float(f.get("kmax", payload.get("kmax", 12.0))),

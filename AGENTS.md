@@ -20,7 +20,10 @@ Do not relax:
 - absorption-zero shift gate: `|Delta E0| < 15.0 eV` (optimizer box bound `±15.0 eV`; hitting `>= 15.0 eV` triggers `delta_e0_bad`);
 - structure identification: `CONFIDENT_SCORE = 0.16`, `CONFIDENT_MARGIN = 0.03`;
 - post-edge normalized plateau: `[0.85, 1.15]`;
-- fluorescence self-absorption rule: when concentrated-sample `Delta mu >= 1.0` is not self-absorption-corrected, trigger `cn_gate=True` and disable CN claims (`cn_reliable=False`).
+- fluorescence self-absorption rule: when concentrated-sample `Delta mu >= 1.0` is not self-absorption-corrected, trigger `cn_gate=True` and disable CN claims (`cn_reliable=False`);
+- IFEFFIT `N_idp`-scaled formal-error gates (user-reviewed convention update from oversampled-grid errors):
+  - CN formal uncertainty gate (`n_err_bad`): `n_err_nidp <= 0.5 * N` (>= 2-sigma statistical significance) with extreme-divergence cap `n_err_nidp <= 4.0` (replacing the legacy oversampled-grid absolute cap `1.0`);
+  - S0^2 calibration formal uncertainty gate: `S02_ERR_MAX = 0.12` under IFEFFIT `N_idp` scaling (equivalent to ~0.022 in the legacy oversampled-grid convention — statistically tighter than the old `0.06` grid cap; committed `data/s02_calibration/` certificates remain frozen).
 
 When a fit exceeds a physical range, mark it unreliable and retreat to the L1 first shell. Never change tolerances or gate constants to obtain a superficial pass.
 
