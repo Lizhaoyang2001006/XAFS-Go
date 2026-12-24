@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xafs-auto-pipeline"
-version = "2.1.0"
+version = "2.1.1"
 description = "Physics-gated automated XAFS/EXAFS processing, structure identification, and quantitative CN fitting pipeline."
 readme = "README.md"
 license = "MIT"

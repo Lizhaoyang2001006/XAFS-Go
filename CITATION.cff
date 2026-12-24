@@ -2,8 +2,8 @@ cff-version: 1.2.0
 title: "XAFS-Go: Physics-gated automated XAFS/EXAFS processing, structure identification, and quantitative CN fitting pipeline"
 message: "If you use this software, please cite it using the metadata below. After the first Zenodo release is minted, add the Version DOI to identifiers."
 type: software
-version: "2.1.0"
-date-released: "2026-12-23"
+version: "2.1.1"
+date-released: "2026-12-24"
 license: MIT
 repository-code: "https://github.com/Lizhaoyang2001006/XAFS-Go"
 url: "https://github.com/Lizhaoyang2001006/XAFS-Go"

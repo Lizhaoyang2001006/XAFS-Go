@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-23  
 Repository audited: `https://github.com/Lizhaoyang2001006/XAFS-Go`  
-Release version: `v2.1.0` (see `CITATION.cff` / GitHub Release for the tagged commit SHA)
+Release version: `v2.1.1` (see `CITATION.cff` / GitHub Release for the tagged commit SHA)
 
 This file records the ownership and redistribution boundary of material shipped in, or required by, XAFS-Go. It complements [DATA_LICENSES.md](./DATA_LICENSES.md) and [CITATIONS.md](./CITATIONS.md). If a file's own header or licence is more specific, that file-specific notice controls.
 

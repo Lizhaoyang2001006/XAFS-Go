@@ -1,12 +1,12 @@
 # Citing XAFS-Go and Its Dependencies
 
-XAFS-Go version 2.1.0 is the tagged release prepared for Zenodo archival deposition (see [CITATION.cff](./CITATION.cff) and the GitHub Release for the exact tagged commit SHA). A Zenodo DOI has not yet been assigned; add the DOI to `CITATION.cff` and here after the first deposition.
+XAFS-Go version 2.1.1 is the tagged release prepared for Zenodo archival deposition (see [CITATION.cff](./CITATION.cff) and the GitHub Release for the exact tagged commit SHA). A Zenodo DOI has not yet been assigned; add the DOI to `CITATION.cff` and here after the first deposition.
 
 ## 1. Citing the software
 
 Suggested software citation before a Zenodo DOI exists:
 
-> Li, Zhaoyang (Lizhaoyang2001006). (2026). *XAFS-Go: Physics-gated automated XAFS/EXAFS processing, structure identification, and quantitative CN fitting pipeline* (Version 2.1.0) [Computer software]. National Engineering Research Center For Fine Petrochemical Intermediates, State Key Laboratory of Low Carbon Catalysis and Carbon Dioxide Utilization, Lanzhou Institute of Chemical Physics, Chinese Academy of Sciences, Lanzhou, China; University of Chinese Academy of Sciences, Beijing, China. https://github.com/Lizhaoyang2001006/XAFS-Go
+> Li, Zhaoyang (Lizhaoyang2001006). (2026). *XAFS-Go: Physics-gated automated XAFS/EXAFS processing, structure identification, and quantitative CN fitting pipeline* (Version 2.1.1) [Computer software]. National Engineering Research Center For Fine Petrochemical Intermediates, State Key Laboratory of Low Carbon Catalysis and Carbon Dioxide Utilization, Lanzhou Institute of Chemical Physics, Chinese Academy of Sciences, Lanzhou, China; University of Chinese Academy of Sciences, Beijing, China. https://github.com/Lizhaoyang2001006/XAFS-Go
 
 After a Zenodo DOI is assigned, cite the archived version and include the DOI.
 

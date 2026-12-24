@@ -1,7 +1,7 @@
 # FDMNES Provenance, Version, and Integration Guide
 
 Audit date: 2026-12-23  
-Release version: `v2.1.0` (see `CITATION.cff` / GitHub Release for the tagged commit SHA)
+Release version: `v2.1.1` (see `CITATION.cff` / GitHub Release for the tagged commit SHA)
 
 ## 1. What is and is not embedded in this repository
 
